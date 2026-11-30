@@ -19,6 +19,7 @@ data class PlayListModel (
   val musicList: List<MusicModel> = emptyList()
 ): java.io.Serializable {
 
-  val listenCountStr: String get() = listencnt.formatCN()
+  /** 播放量文案；没有播放量数据时返回空串，避免卡片上出现「0」 */
+  val listenCountStr: String get() = if (listencnt <= 0) "" else listencnt.formatCN()
 
 }

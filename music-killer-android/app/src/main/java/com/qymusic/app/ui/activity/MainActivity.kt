@@ -494,6 +494,10 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
           .setLaunchSingleTop(true)
           .setRestoreState(true)
           .setPopUpTo(navController.graph.startDestinationId, false, true)
+          .setEnterAnim(R.anim.tab_fade_in)
+          .setExitAnim(R.anim.tab_fade_out)
+          .setPopEnterAnim(R.anim.tab_fade_in)
+          .setPopExitAnim(R.anim.tab_fade_out)
           .build()
         navController.navigate(item.itemId, null, options)
       }.isSuccess
@@ -504,6 +508,10 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
           val options = androidx.navigation.NavOptions.Builder()
             .setLaunchSingleTop(true)
             .setPopUpTo(navController.graph.startDestinationId, true)
+            .setEnterAnim(R.anim.tab_fade_in)
+            .setExitAnim(R.anim.tab_fade_out)
+            .setPopEnterAnim(R.anim.tab_fade_in)
+            .setPopExitAnim(R.anim.tab_fade_out)
             .build()
           navController.navigate(item.itemId, null, options)
         }
@@ -618,13 +626,15 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
       binding.bottomNav.animate()
         .alpha(1f)
         .translationY(0f)
-        .setDuration(160)
+        .setDuration(220)
+        .setInterpolator(android.view.animation.PathInterpolator(0.05f, 0.7f, 0.1f, 1f))
         .start()
     } else {
       binding.bottomNav.animate()
         .alpha(0f)
         .translationY(binding.bottomNav.height.toFloat())
         .setDuration(160)
+        .setInterpolator(android.view.animation.PathInterpolator(0.3f, 0f, 0.8f, 0.15f))
         .withEndAction {
           if (!bottomNavVisible || !currentIsModule || playerExpanded) {
             binding.bottomNav.visibility = View.GONE
@@ -723,8 +733,15 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
       override fun onSlide(view: View, offset: Float) {
         binding.mainPlayer.translationZ = if (offset == 0f) -10f else 10f
         binding.mainPlayer.alpha = offset
+        // 展开时轻微放大，收起时缩小，和页面切换的「上浮」手感一致
+        val playerScale = 0.97f + 0.03f * offset
+        binding.mainPlayer.scaleX = playerScale
+        binding.mainPlayer.scaleY = playerScale
         binding.mainPlayer.visibility = if (offset > 0f) View.VISIBLE else View.INVISIBLE
         binding.playBar.alpha = 1 - offset
+        val barScale = 1f - 0.04f * offset
+        binding.playBar.scaleX = barScale
+        binding.playBar.scaleY = barScale
         // 拖动过程中不改布局（peek/margin/导航可见性），只在真正展开 / 折叠后切换，
         // 否则歌词页展开再收起时内容会跟着重新测量，看起来像页面在跳动。
       }

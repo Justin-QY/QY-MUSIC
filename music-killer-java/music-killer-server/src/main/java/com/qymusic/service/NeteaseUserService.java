@@ -165,7 +165,9 @@ public class NeteaseUserService {
                     }
                 }
             }
-            return Result.success(catalogService.songsByIds(ids));
+            List<Music> songs = catalogService.songsByIds(ids);
+            log.info("每日推荐歌曲 {} 首，详情返回 {} 首", ids.size(), songs.size());
+            return Result.success(songs);
         } catch (Exception e) {
             log.warn("获取每日推荐歌曲失败: {}", e.getMessage());
             return Result.error("获取每日推荐失败，请稍后重试");
@@ -180,13 +182,24 @@ public class NeteaseUserService {
             return Result.error("请先登录网易云账号");
         }
         try {
-            JsonNode root = netEaseService.recommendPlaylists(cookie);
+            // 账号每日推荐接口偶尔会返回 301（登录态风控 / 海外 IP 限制），
+            // 这时回退到公开推荐歌单，保证首页至少能展示内容。
+            JsonNode root = netEaseService.recommendPlaylists(cookie, csrfToken(cookie));
             int code = root == null ? -1 : root.path("code").asInt(200);
             if (code != 200) {
-                log.warn("获取每日推荐歌单失败 code={}", code);
-                return Result.error("登录已失效，请重新登录网易云");
+                log.warn("获取每日推荐歌单失败 code={}，回退到公开推荐歌单", code);
+                root = netEaseService.personalizedPlaylists(9);
+                code = root == null ? -1 : root.path("code").asInt(200);
+                if (code != 200) {
+                    log.warn("获取公开推荐歌单失败 code={}", code);
+                    return Result.error("获取每日推荐失败，请稍后重试");
+                }
             }
+            // 账号接口的数组字段是 recommend，公开接口是 result
             JsonNode array = root.path("recommend");
+            if (!array.isArray()) {
+                array = root.path("result");
+            }
             List<PlayList> list = new ArrayList<>();
             if (array.isArray()) {
                 for (JsonNode node : array) {
@@ -202,6 +215,7 @@ public class NeteaseUserService {
                     list.add(playlist);
                 }
             }
+            log.info("推荐歌单返回 {} 个", list.size());
             return Result.success(list);
         } catch (Exception e) {
             log.warn("获取每日推荐歌单失败: {}", e.getMessage());
@@ -228,12 +242,24 @@ public class NeteaseUserService {
         playlist.setId(node.path("id").asLong(0));
         playlist.setName(node.path("name").asText(""));
         String cover = node.path("coverImgUrl").asText("");
+        if (!StringUtils.hasText(cover)) {
+            cover = node.path("picUrl").asText("");
+        }
         playlist.setImg(cover);
         playlist.setImg700(cover);
         playlist.setTotal(node.path("trackCount").asInt(0));
-        playlist.setListencnt(node.path("playCount").asLong(0));
+        // 每日推荐歌单接口的字段是小写 playcount，收藏歌单接口是 playCount
+        long playCount = node.path("playCount").asLong(0);
+        if (playCount == 0) {
+            playCount = node.path("playcount").asLong(0);
+        }
+        playlist.setListencnt(playCount);
         playlist.setUname(node.path("creator").path("nickname").asText(""));
-        playlist.setDesc(node.path("description").asText(""));
+        String desc = node.path("description").asText("");
+        if (!StringUtils.hasText(desc)) {
+            desc = node.path("copywriter").asText("");
+        }
+        playlist.setDesc(desc);
         playlist.setTag("");
         return playlist;
     }

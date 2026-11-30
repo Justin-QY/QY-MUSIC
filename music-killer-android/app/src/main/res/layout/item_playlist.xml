@@ -6,6 +6,7 @@
     <data>
 
         <import type="com.drake.engine.databinding.GlideDataBindingComponent" />
+        <import type="android.view.View" />
 
         <variable
             name="m"
@@ -16,8 +17,9 @@
     <androidx.constraintlayout.widget.ConstraintLayout
         android:id="@+id/item_playlist"
         android:layout_width="match_parent"
-        tools:layout_width="100dp"
-        android:layout_height="wrap_content">
+        android:layout_height="wrap_content"
+        android:foreground="?attr/selectableItemBackground"
+        tools:layout_width="100dp">
 
         <ImageView
             corner="@{8}"
@@ -37,6 +39,7 @@
             android:layout_marginEnd="3dp"
             android:layout_marginBottom="3dp"
             android:paddingHorizontal="6dp"
+            android:visibility="@{m.listenCountStr.isEmpty() ? View.GONE : View.VISIBLE}"
             android:text="@{m.listenCountStr}"
             android:background="@drawable/bg_corner_leader"
             tools:text="1233"

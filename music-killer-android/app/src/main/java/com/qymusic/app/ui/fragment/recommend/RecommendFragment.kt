@@ -68,6 +68,17 @@ class RecommendFragment :
   private var cloudLists: List<PlayListModel> = emptyList()
   private var cloudLiked: List<MusicModel> = emptyList()
 
+  /** 云端内容加载中 / 请求失败，用于空态提示 */
+  private var cloudLoading = false
+  private var cloudFailed = false
+
+  /** 「我的云端」首次填充时做一次淡入，避免内容突然整块弹出 */
+  private var cloudRevealed = false
+
+  /** 首页首屏列表淡入只做一次 */
+  private var playListRevealed = false
+  private var rankRevealed = false
+
   override fun openMediaController(): Boolean {
     return true
   }
@@ -88,15 +99,38 @@ class RecommendFragment :
 
     lifecycleScope.launch {
       viewModel.playListStateFlow.collect {
+        val firstLoad = !playListRevealed && it.isNotEmpty()
         binding.recommendRv.models = it
+        if (firstLoad) {
+          playListRevealed = true
+          revealView(binding.recommendRv, 40)
+        }
       }
     }
 
     lifecycleScope.launch {
       viewModel.rankMusicStateFlow.collect {
+        val firstLoad = !rankRevealed && it.isNotEmpty()
         binding.rankRv.models = it
+        if (firstLoad) {
+          rankRevealed = true
+          revealView(binding.rankRv, 120)
+        }
       }
     }
+  }
+
+  /** 首屏内容淡入 + 轻微上移，避免数据到达时整块突然出现 */
+  private fun revealView(view: View, startDelay: Long) {
+    view.alpha = 0f
+    view.translationY = 12.dp.toFloat()
+    view.animate()
+      .alpha(1f)
+      .translationY(0f)
+      .setStartDelay(startDelay)
+      .setDuration(260)
+      .setInterpolator(android.view.animation.PathInterpolator(0.05f, 0.7f, 0.1f, 1f))
+      .start()
   }
 
   override fun onFirstLoad() {
@@ -158,6 +192,11 @@ class RecommendFragment :
 
     binding.tvHistory.setOnClickListener {
       navController.navigate(HomeFragmentDirections.actionHistory())
+    }
+
+    // 云端内容为空 / 请求失败时，点空态文案直接重试
+    binding.tvCloudEmpty.setOnClickListener {
+      refreshCloudMine(force = true)
     }
 
     binding.recommendRv.removeAllItemDecorator().dividerSpace(10.dp, DividerOrientation.GRID)
@@ -245,6 +284,11 @@ class RecommendFragment :
     // 视图重建后容器是空的，下次 onResume 必须重新填充
     cloudDataPlatform = null
     cloudLoadedAt = 0L
+    cloudLoading = false
+    cloudFailed = false
+    cloudRevealed = false
+    playListRevealed = false
+    rankRevealed = false
     super.onDestroyView()
   }
 
@@ -263,6 +307,9 @@ class RecommendFragment :
       cloudSongs = emptyList()
       cloudLists = emptyList()
       cloudLiked = emptyList()
+      cloudLoading = false
+      cloudFailed = false
+      cloudRevealed = false
       binding.cloudMine.isVisible = false
       return
     }
@@ -276,6 +323,9 @@ class RecommendFragment :
       cloudSongs = emptyList()
       cloudLists = emptyList()
       cloudLiked = emptyList()
+      cloudLoading = false
+      cloudFailed = false
+      cloudRevealed = false
     }
     cloudPlatform = platform
 
@@ -289,6 +339,7 @@ class RecommendFragment :
     bindCloudSongList(binding.tvCloudSongsTitle, binding.llCloudSongs, cloudSongs)
     bindCloudPlaylists(cloudLists)
     bindCloudSongList(binding.tvCloudLikedTitle, binding.llCloudLiked, cloudLiked)
+    updateCloudEmpty()
 
     val fresh = platform == cloudDataPlatform &&
       System.currentTimeMillis() - cloudLoadedAt < CLOUD_TTL_MS
@@ -298,7 +349,42 @@ class RecommendFragment :
     if (!force && cloudJob?.isActive == true) {
       return
     }
+    cloudFailed = false
+    cloudLoading = true
+    updateCloudEmpty()
     loadCloudMine(platform)
+  }
+
+  /** 空态：没有账号内容时给出加载 / 重试提示，避免只显示一行账号名 */
+  private fun updateCloudEmpty() {
+    val hasContent =
+      cloudSongs.isNotEmpty() || cloudLists.isNotEmpty() || cloudLiked.isNotEmpty()
+    binding.tvCloudEmpty.isVisible = !hasContent
+    if (hasContent) {
+      // 内容第一次到达时淡入，避免整块内容突然弹出
+      revealCloudContent()
+      return
+    }
+    binding.tvCloudEmpty.text = when {
+      cloudLoading -> "正在获取云端内容…"
+      cloudFailed -> "云端内容获取失败，点击重试"
+      else -> "暂无云端内容，点击重试"
+    }
+  }
+
+  private fun revealCloudContent() {
+    if (cloudRevealed) {
+      return
+    }
+    cloudRevealed = true
+    binding.cloudMine.alpha = 0f
+    binding.cloudMine.translationY = 10.dp.toFloat()
+    binding.cloudMine.animate()
+      .alpha(1f)
+      .translationY(0f)
+      .setDuration(260)
+      .setInterpolator(android.view.animation.PathInterpolator(0.05f, 0.7f, 0.1f, 1f))
+      .start()
   }
 
   private fun loadCloudMine(platform: String) {
@@ -309,6 +395,7 @@ class RecommendFragment :
         if (platform == PlatformLoginActivity.PLATFORM_NETEASE) {
           val cookie = SPConfig.neteaseCookie()
           if (cookie.isBlank()) {
+            finishCloudLoad(platform, failed = true)
             return@launch
           }
           val songs = async {
@@ -337,6 +424,7 @@ class RecommendFragment :
           if (songData != null || playlistData != null) {
             cloudLoadedAt = System.currentTimeMillis()
           }
+          finishCloudLoad(platform, failed = songData == null && playlistData == null)
         } else {
           val liked = async { CloudRepository.liked(platform) }
           val playlists = async { CloudRepository.playlists(platform) }
@@ -356,13 +444,27 @@ class RecommendFragment :
           if (likedData != null || playlistData != null) {
             cloudLoadedAt = System.currentTimeMillis()
           }
+          finishCloudLoad(platform, failed = likedData == null && playlistData == null)
         }
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
         // 静默失败：保留已有内容，下拉刷新可重试
+        finishCloudLoad(platform, failed = true)
       }
     }
+  }
+
+  /** 结束一次云端加载；切平台后旧请求的结果直接丢弃 */
+  private fun finishCloudLoad(platform: String, failed: Boolean) {
+    if (cloudDataPlatform != platform) {
+      return
+    }
+    cloudLoading = false
+    if (failed) {
+      cloudFailed = true
+    }
+    updateCloudEmpty()
   }
 
   /** await 单项数据：失败返回 null，不影响其它内容继续展示 */

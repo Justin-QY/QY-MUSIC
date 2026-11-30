@@ -182,7 +182,15 @@ public interface NetEaseService {
      */
     @GET("v1/discovery/recommend/resource")
     @Headers({REFERER_HEADER, UA_HEADER})
-    JsonNode recommendPlaylists(@Header("Cookie") String cookie);
+    JsonNode recommendPlaylists(@Header("Cookie") String cookie,
+                                @Query("csrf_token") String csrf);
+
+    /**
+     * 公开推荐歌单（不需要登录，账号每日推荐失败时兜底）
+     */
+    @GET("personalized/playlist")
+    @Headers({REFERER_HEADER, UA_HEADER})
+    JsonNode personalizedPlaylists(@Query("limit") int limit);
 
     /**
      * 用户收藏的歌手
