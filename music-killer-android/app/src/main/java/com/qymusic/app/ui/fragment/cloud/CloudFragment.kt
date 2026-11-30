@@ -82,8 +82,54 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
                 CloudRepository.clearPlatform(platform)
                 invalidateData()
                 refreshUi()
+                askSwitchCatalog(platform)
             }
         }
+
+    /**
+     * 登录成功后，按「界面设置 → 登录云端后询问切换曲库」询问是否把首页曲库
+     * 切到刚登录的平台。默认关闭；只在开启且当前曲库与登录平台不一致时提示一次。
+     */
+    private fun askSwitchCatalog(loginPlatform: String) {
+        if (!SPConfig.askSwitchCatalogOnLogin()) {
+            return
+        }
+        val target = SPConfig.catalogSourceOf(loginPlatform)
+        if (target == SPConfig.catalogSource()) {
+            return
+        }
+        if (!isAdded || view == null) {
+            return
+        }
+        val label = SPConfig.platformLabel(target)
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle("切换首页曲库")
+            .setMessage("已登录$label，是否将首页曲库切换到$label？")
+            .setPositiveButton("切换") { _, _ ->
+                SPConfig.setCatalogSource(target)
+                toast("已切换到$label，正在刷新首页")
+                reloadHomeWithNewCatalog()
+            }
+            .setNegativeButton("保持当前", null)
+            .show()
+    }
+
+    /** 回到首页并强制重建，保证首页、榜单等按新曲库重新拉取数据 */
+    private fun reloadHomeWithNewCatalog() {
+        try {
+            val navOptions = androidx.navigation.NavOptions.Builder()
+                .setPopUpTo(R.id.homeFragment, true)
+                .setLaunchSingleTop(true)
+                .build()
+            navController.navigate(R.id.homeFragment, null, navOptions)
+        } catch (e: Exception) {
+            // 兜底：导航失败时至少重建 Activity
+            try {
+                requireActivity().recreate()
+            } catch (ignored: Exception) {
+            }
+        }
+    }
 
     override fun isAddScrollView(): Boolean = true
 
@@ -112,7 +158,7 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
         binding.btnLogin.setOnClickListener { showLoginDialog() }
         binding.btnLogout.setOnClickListener { logout() }
         binding.btnGoSetting.setOnClickListener {
-            navController.navigate(R.id.action_setting)
+            navigateToDestination(R.id.settingFragment)
         }
         binding.btnKugouCheckin.setOnClickListener { checkKugouVip() }
         binding.tvMoreLiked.setOnClickListener { openAll("liked") }
@@ -815,7 +861,7 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
     override fun onMenuItemSelected(menuItem: MenuItem): Boolean {
         when (menuItem.itemId) {
             R.id.search -> {
-                navController.navigate(R.id.action_search)
+                navigateToDestination(R.id.searchMusicFragment)
                 return true
             }
 
@@ -830,7 +876,7 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
             }
 
             R.id.settings_cloud -> {
-                navController.navigate(R.id.action_setting)
+                navigateToDestination(R.id.settingFragment)
                 return true
             }
         }

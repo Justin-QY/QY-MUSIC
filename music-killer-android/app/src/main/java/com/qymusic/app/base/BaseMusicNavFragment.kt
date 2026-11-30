@@ -281,11 +281,53 @@ abstract class BaseMusicNavFragment<V : ViewDataBinding>(@LayoutRes contentLayou
   fun setAppbar(toolbar: Toolbar, toolbarLayout: CollapsingToolbarLayout) {
     (requireActivity() as AppCompatActivity).setSupportActionBar(toolbar)
     toolbarLayout.setupWithNavController(toolbar, navController)
+    bindToolbarBack(toolbar)
   }
 
   fun setToolbar(toolbar: Toolbar) {
     (requireActivity() as AppCompatActivity).setSupportActionBar(toolbar)
     toolbar.setupWithNavController(navController)
+    bindToolbarBack(toolbar)
+  }
+
+  /**
+   * 返回箭头：Navigation 的返回栈只剩 nav_graph（例如 FragmentManager 已保存状态时 pop 只更新了返回栈）
+   * 时 navigateUp() 无效，会卡在设置页。这里先复位到起始页，保证能退出去。
+   */
+  private fun bindToolbarBack(toolbar: Toolbar) {
+    toolbar.setNavigationOnClickListener {
+      val graphId = runCatching { navController.graph.id }.getOrNull()
+      if (graphId != null && navController.currentDestination?.id == graphId) {
+        activity.recoverNavigation()
+      } else {
+        navController.navigateUp()
+      }
+    }
+  }
+
+  /**
+   * 按目的地 id 跳转（不要用 action id）：
+   * 返回栈异常时当前目的地可能是 nav_graph，此时 action 查找会直接抛异常，
+   * 而目的地 id 仍然能从导航图里解析到，避免设置页点任何一项都崩溃。
+   */
+  protected fun navigateToDestination(@androidx.annotation.IdRes destinationId: Int) {
+    runCatching {
+      navController.navigate(
+        destinationId,
+        null,
+        androidx.navigation.NavOptions.Builder()
+          .setEnterAnim(com.qymusic.app.R.anim.slide_in_right)
+          .setExitAnim(com.qymusic.app.R.anim.slide_out_left)
+          .setPopEnterAnim(com.qymusic.app.R.anim.slide_in_left)
+          .setPopExitAnim(com.qymusic.app.R.anim.slide_out_right)
+          .build(),
+      )
+    }.onFailure {
+      // 极端情况下导航状态已损坏：复位到首页，不再把异常抛给全局崩溃处理
+      if (!activity.recoverNavigation()) {
+        toast("页面打开失败，请返回后重试")
+      }
+    }
   }
 
   /**

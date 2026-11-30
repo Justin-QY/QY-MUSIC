@@ -47,17 +47,18 @@ class InterfaceSettingsFragment :
 
     initThemeToggle()
     initCatalogToggle()
+    initAskSwitchToggle()
 
     binding.itemNavManager.setOnClickListener {
-      findNavController().navigate(R.id.navManagerFragment)
+      navigateToDestination(R.id.navManagerFragment)
     }
 
     binding.itemCloudManager.setOnClickListener {
-      findNavController().navigate(R.id.moduleManagerFragment)
+      navigateToDestination(R.id.moduleManagerFragment)
     }
 
     binding.itemSearchSource.setOnClickListener {
-      findNavController().navigate(R.id.action_interface_search_source)
+      navigateToDestination(R.id.searchSourceFragment)
     }
   }
 
@@ -68,6 +69,7 @@ class InterfaceSettingsFragment :
     super.onResume()
     syncTheme()
     updateCatalogButtons()
+    syncAskSwitchToggle()
     binding.tvNavManagerState.text =
       "${NavModules.visible().size} 个模块显示在底栏，点击管理"
     binding.tvCloudManagerState.text =
@@ -138,6 +140,37 @@ class InterfaceSettingsFragment :
     styleCatalogButton(binding.btnCatalogWy, source == SPConfig.SOURCE_NETEASE)
     styleCatalogButton(binding.btnCatalogQq, source == SPConfig.SOURCE_QQ)
     styleCatalogButton(binding.btnCatalogKw, source == SPConfig.SOURCE_KUGOU)
+  }
+
+  /**
+   * 登录云端平台后询问是否把首页曲库切到该平台（默认关闭）。
+   * 开启后只在登录成功且曲库不一致时提示，用户确认后才切换，不会自动改。
+   */
+  private fun initAskSwitchToggle() {
+    syncAskSwitchToggle()
+    binding.switchAskSwitchCatalog.setOnCheckedChangeListener { _, checked ->
+      if (checked == SPConfig.askSwitchCatalogOnLogin()) {
+        return@setOnCheckedChangeListener
+      }
+      SPConfig.setAskSwitchCatalogOnLogin(checked)
+      updateAskSwitchHint(checked)
+    }
+  }
+
+  private fun syncAskSwitchToggle() {
+    val enabled = SPConfig.askSwitchCatalogOnLogin()
+    if (binding.switchAskSwitchCatalog.isChecked != enabled) {
+      binding.switchAskSwitchCatalog.isChecked = enabled
+    }
+    updateAskSwitchHint(enabled)
+  }
+
+  private fun updateAskSwitchHint(enabled: Boolean) {
+    binding.tvAskSwitchCatalogHint.text = if (enabled) {
+      "已开启：登录云端平台后提示是否把首页切到该曲库"
+    } else {
+      "已关闭：登录云端平台后不提示"
+    }
   }
 
   private fun styleCatalogButton(view: android.widget.TextView, selected: Boolean) {

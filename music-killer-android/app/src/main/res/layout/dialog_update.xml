@@ -17,6 +17,39 @@
         android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
         android:textColor="?attr/colorOnSurfaceVariant" />
 
+    <!-- 下载进度：下载/校验/安装时显示，带百分比与已下载大小 -->
+    <LinearLayout
+        android:id="@+id/ll_update_progress"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <com.google.android.material.progressindicator.LinearProgressIndicator
+            android:id="@+id/update_progress"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:indeterminate="true"
+            app:trackCornerRadius="2dp"
+            app:trackThickness="4dp" />
+
+        <TextView
+            android:id="@+id/tv_update_progress"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:minWidth="64dp"
+            android:gravity="end"
+            android:maxLines="1"
+            android:text="0%"
+            android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
+            android:textColor="?attr/colorOnSurfaceVariant" />
+
+    </LinearLayout>
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -25,7 +58,7 @@
         android:orientation="horizontal">
 
         <com.google.android.material.button.MaterialButton
-            android:id="@+id/btn_update_later"
+            android:id="@+id/btn_update_skip"
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="0dp"
             android:layout_height="44dp"
@@ -33,18 +66,18 @@
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:maxLines="1"
-            android:text="稍后" />
+            android:text="跳过更新" />
 
         <com.google.android.material.button.MaterialButton
-            android:id="@+id/btn_update_github"
+            android:id="@+id/btn_update_site"
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="0dp"
             android:layout_height="44dp"
-            android:layout_weight="1.6"
+            android:layout_weight="1"
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:maxLines="1"
-            android:text="去 GitHub 下载" />
+            android:text="访问官网" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_update_now"

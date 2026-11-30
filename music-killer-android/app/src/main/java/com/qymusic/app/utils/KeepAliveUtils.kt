@@ -48,15 +48,63 @@ object KeepAliveUtils {
     runCatching { activity.startActivity(intent) }.onFailure { openAppSettings(activity) }
   }
 
+  /** 是否小米 / Redmi / POCO（澎湃 OS 沿用 MIUI 的设置页） */
+  private fun isXiaomi(): Boolean =
+    Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true) ||
+      Build.BRAND.equals("Redmi", ignoreCase = true) ||
+      Build.BRAND.equals("POCO", ignoreCase = true)
+
+  /**
+   * 一键跳到系统里能给后台开权限的页面：
+   * 小米 / 澎湃 OS 打开「省电策略」（可设为「无限制」），找不到时落到应用详情；
+   * 其他系统打开应用详情，用户在「电池」里选择「不受限制」。
+   */
+  fun openBackgroundSettings(activity: Activity) {
+    if (isXiaomi() && startSafely(activity, miuiPowerSettingsIntent(activity))) {
+      return
+    }
+    openAppSettings(activity)
+  }
+
+  /** 小米 / 澎湃 OS 的省电策略页 */
+  private fun miuiPowerSettingsIntent(activity: Activity): Intent = Intent().apply {
+    component = ComponentName(
+      "com.miui.powerkeeper",
+      "com.miui.powerkeeper.ui.HiddenAppsConfigActivity",
+    )
+    putExtra("package_name", activity.packageName)
+    putExtra("package_label", appLabel(activity))
+  }
+
   /** 小米 / 澎湃 OS 的自启动管理页，非小米设备回落到应用详情 */
-  fun openAutoStartSettings(activity: Activity) {
+  fun openAutoStartSettings(activity: Activity): Boolean {
     val intent = Intent().apply {
       component = ComponentName(
         "com.miui.securitycenter",
         "com.miui.permcenter.autostart.AutoStartManagementActivity",
       )
     }
-    runCatching { activity.startActivity(intent) }.onFailure { openAppSettings(activity) }
+    if (startSafely(activity, intent)) {
+      return true
+    }
+    openAppSettings(activity)
+    return false
+  }
+
+  /** 通知设置页（Android 8+ 直达本应用通知设置） */
+  fun openNotificationSettings(activity: Activity) {
+    val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        .putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
+    } else {
+      Intent(
+        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        Uri.parse("package:${activity.packageName}"),
+      )
+    }
+    if (!startSafely(activity, intent)) {
+      openAppSettings(activity)
+    }
   }
 
   fun openAppSettings(activity: Activity) {
@@ -69,6 +117,17 @@ object KeepAliveUtils {
       )
     }
   }
+
+  private fun startSafely(activity: Activity, intent: Intent): Boolean =
+    runCatching { activity.startActivity(intent) }.isSuccess
+
+  private fun appLabel(activity: Activity): String =
+    try {
+      val info = activity.packageManager.getApplicationInfo(activity.packageName, 0)
+      activity.packageManager.getApplicationLabel(info).toString()
+    } catch (e: Exception) {
+      activity.packageName
+    }
 
   /** 设置页入口右侧摘要 */
   fun statusSummary(context: Context): String {

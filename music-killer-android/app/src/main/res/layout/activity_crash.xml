@@ -23,6 +23,17 @@
 
         </ScrollView>
 
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:paddingTop="4dp"
+            android:lineSpacingExtra="2dp"
+            android:text="反馈只会发送崩溃日志、机型与版本信息，不包含账号、播放记录等个人数据。"
+            android:textAppearance="@style/TextAppearance.Material3.BodySmall"
+            android:textColor="?attr/colorOnSurfaceVariant" />
+
         <LinearLayout
             android:padding="16dp"
             android:orientation="horizontal"
@@ -36,12 +47,14 @@
                 android:layout_weight="1"
                 android:layout_height="wrap_content"/>
 
-            <!--<com.google.android.material.button.MaterialButton
-                android:layout_marginStart="10dp"
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/feedback"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_marginStart="10dp"
                 android:layout_width="0dp"
                 android:layout_weight="1"
-                android:layout_height="wrap_content"/>-->
+                android:layout_height="wrap_content"
+                android:text="反馈" />
 
         </LinearLayout>
 

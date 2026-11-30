@@ -2,7 +2,6 @@ package com.qymusic.app.ui.fragment.setting
 
 import android.graphics.Color
 import androidx.appcompat.app.AppCompatDelegate
-import androidx.navigation.fragment.findNavController
 import com.drake.tooltip.toast
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.hjq.permissions.Permission
@@ -61,7 +60,7 @@ class GeneralSettingsFragment :
     baseContentBinding.toolbar.setBackgroundColor(Color.TRANSPARENT)
 
     binding.itemLyricSettings.setOnClickListener {
-      findNavController().navigate(R.id.action_general_lyrics)
+      navigateToDestination(R.id.lyricsSettingsFragment)
     }
 
     binding.itemKeepAlive.setOnClickListener {
@@ -84,7 +83,10 @@ class GeneralSettingsFragment :
     )
     MaterialAlertDialogBuilder(context)
       .setTitle("后台保活")
-      .setMessage("系统清理后台后音乐会被暂停，重新打开 App 也会重新加载。建议完成以下设置：")
+      .setMessage(
+        "系统清理后台后音乐会被暂停，重新打开 App 也会重新加载。\n" +
+          "可直接点「一键前往系统设置」允许后台运行，也可以逐项设置："
+      )
       .setItems(items) { _, which ->
         when (which) {
           0 -> {
@@ -107,6 +109,9 @@ class GeneralSettingsFragment :
 
           2 -> KeepAliveUtils.openAutoStartSettings(requireActivity())
         }
+      }
+      .setPositiveButton("一键前往系统设置") { _, _ ->
+        KeepAliveUtils.openBackgroundSettings(requireActivity())
       }
       .setNegativeButton("关闭", null)
       .show()

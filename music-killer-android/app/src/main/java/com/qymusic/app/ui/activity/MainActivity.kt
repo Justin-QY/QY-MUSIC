@@ -141,8 +141,23 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
       }
       // 还有页面可退就交给 Navigation
       val nav = currentNavController()
-      if (nav != null && nav.popBackStack()) {
-        return
+      if (nav != null) {
+        val graphId = runCatching { nav.graph.id }.getOrNull()
+        // 返回栈只剩 nav_graph（页面已残留，例如 FragmentManager 已保存状态时 pop 未移除 Fragment）：
+        // 先复位到起始页，否则会卡在设置页且所有跳转都会抛 action not found
+        if (graphId != null && nav.currentDestination?.id == graphId) {
+          if (!recoverNavigation()) {
+            recreate()
+          }
+          return
+        }
+        if (nav.popBackStack()) {
+          // pop 后如果只剩 nav_graph，同样立即复位，避免残留页面接管点击
+          if (graphId != null && nav.currentDestination?.id == graphId) {
+            recoverNavigation()
+          }
+          return
+        }
       }
       // 已经在首页根页面：回到后台而不是销毁界面。
       // 这样从桌面点回来能直接恢复原页面，不会重新走启动页；后台播放也不会中断。
@@ -155,6 +170,29 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
     (supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment)
       ?.navController
   }.getOrNull()
+
+  /**
+   * 返回栈损坏（当前目的地是 nav_graph，页面上却还残留着上一个 Fragment）时复位到起始页。
+   *
+   * 出现原因：FragmentManager 已保存状态时 Navigation popBackStack 只更新了返回栈、
+   * 没有真正移除 Fragment，于是设置页仍显示但 currentDestination 变成 nav_graph，
+   * 之后点任何一项都会抛 action not found，返回键也无法退出。
+   */
+  fun recoverNavigation(): Boolean {
+    val nav = currentNavController() ?: return false
+    val graph = runCatching { nav.graph }.getOrNull() ?: return false
+    if (nav.currentDestination?.id != graph.id) {
+      return false
+    }
+    return runCatching {
+      val options = androidx.navigation.NavOptions.Builder()
+        .setPopUpTo(graph.id, true)
+        .setLaunchSingleTop(true)
+        .build()
+      nav.navigate(graph.startDestinationId, null, options)
+      true
+    }.getOrDefault(false)
+  }
 
   private var serviceBound = false
 
@@ -301,10 +339,11 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
       .setTitle("保持后台播放")
       .setMessage(
         "系统清理后台后，音乐会被暂停，重新打开 App 也会重新加载。\n\n" +
-          "建议允许「忽略电池优化」、打开通知权限，并在系统设置里把省电策略设为「无限制」、允许自启动。"
+          "点「一键前往系统设置」，在系统里把省电策略设为「无限制」并允许自启动；" +
+          "也可以在设置 → 通用设置 → 后台保活中逐项开启。"
       )
-      .setPositiveButton("关闭电池优化") { _, _ ->
-        KeepAliveUtils.requestIgnoreBatteryOptimizations(this)
+      .setPositiveButton("一键前往系统设置") { _, _ ->
+        KeepAliveUtils.openBackgroundSettings(this)
       }
       .setNeutralButton("自启动设置") { _, _ ->
         KeepAliveUtils.openAutoStartSettings(this)
@@ -359,8 +398,10 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
       return
     }
     runCatching {
+      // 起始页保留在栈底：恢复设置等子页面后按返回仍能回到首页，
+      // 也避免返回栈只剩 nav_graph 导致导航状态损坏
       val options = androidx.navigation.NavOptions.Builder()
-        .setPopUpTo(navController.graph.startDestinationId, true)
+        .setPopUpTo(navController.graph.startDestinationId, false)
         .setLaunchSingleTop(true)
         .build()
       navController.navigate(target, null, options)

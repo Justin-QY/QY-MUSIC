@@ -5,7 +5,6 @@ import android.view.View
 import android.graphics.Color
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.net.toUri
-import androidx.navigation.fragment.findNavController
 import com.drake.tooltip.toast
 import com.qymusic.app.BuildConfig
 import com.qymusic.app.R
@@ -36,23 +35,23 @@ class SettingFragment : BaseMusicAppbarFragment<FragmentSettingBinding>(R.layout
             AppUpdater.check(requireActivity() as AppCompatActivity, manual = true)
         }
         binding.itemQuality.setOnClickListener {
-            findNavController().navigate(R.id.action_setting_quality)
+            navigateToDestination(R.id.qualityFragment)
         }
         binding.itemManageSource.setOnClickListener {
-            findNavController().navigate(R.id.action_setting_source)
+            navigateToDestination(R.id.sourceFragment)
         }
         binding.itemStorageManager.setOnClickListener {
-            findNavController().navigate(R.id.action_setting_storage)
+            navigateToDestination(R.id.storageManagerFragment)
         }
 
         binding.itemGeneralSettings.setOnClickListener {
-            findNavController().navigate(R.id.action_setting_general)
+            navigateToDestination(R.id.generalSettingsFragment)
         }
         binding.itemInterfaceSettings.setOnClickListener {
-            findNavController().navigate(R.id.action_setting_interface)
+            navigateToDestination(R.id.interfaceSettingsFragment)
         }
         binding.itemLicense.setOnClickListener {
-            findNavController().navigate(R.id.action_setting_license)
+            navigateToDestination(R.id.licenseFragment)
         }
         binding.itemTerms.setOnClickListener {
             // 隐私政策已并入用户协议，一起展示

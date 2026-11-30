@@ -377,6 +377,25 @@ object SPConfig {
     CATALOG_SOURCE put source
   }
 
+  /**
+   * 登录云端平台后是否提示把首页曲库切到该平台（默认关闭）。
+   * 开启后只在登录成功且曲库不一致时询问一次，不会自动切换。
+   */
+  const val ASK_SWITCH_CATALOG_ON_LOGIN = "ask_switch_catalog_on_login"
+
+  fun askSwitchCatalogOnLogin(): Boolean = ASK_SWITCH_CATALOG_ON_LOGIN.getRequired(false)
+
+  fun setAskSwitchCatalogOnLogin(enabled: Boolean) {
+    ASK_SWITCH_CATALOG_ON_LOGIN put enabled
+  }
+
+  /** 云端平台 key（netease/qq/kugou）对应的首页曲库 key（wy/qq/kg） */
+  fun catalogSourceOf(cloudPlatform: String): String = when (cloudPlatform) {
+    CLOUD_QQ -> SOURCE_QQ
+    CLOUD_KUGOU -> SOURCE_KUGOU
+    else -> SOURCE_NETEASE
+  }
+
   /** 曲库展示名，避免各处重复写映射：wy=网易云，qq=QQ音乐，kg=酷狗 */
   fun platformLabel(source: String): String = when (source) {
     SOURCE_QQ -> "QQ音乐"

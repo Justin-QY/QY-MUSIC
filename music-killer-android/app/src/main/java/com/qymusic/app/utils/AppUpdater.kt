@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.view.LayoutInflater
+import android.view.View
 import android.widget.Button
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
@@ -14,6 +15,7 @@ import com.drake.net.component.Progress
 import com.drake.net.interfaces.ProgressListener
 import com.drake.tooltip.toast
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.hjq.permissions.Permission
 import com.hjq.permissions.XXPermissions
 import kotlinx.coroutines.CoroutineScope
@@ -41,8 +43,8 @@ import java.security.MessageDigest
  *   读取 tag_name / body / assets 中的 APK；
  * - 服务器下发的 minVersionCode 仍优先于 GitHub 判断。
  *
- * <p>一旦发现新版本都按强制更新处理：弹窗不可取消、没有「稍后」，
- * 下载失败只能重试，不能跳过更新继续使用。</p>
+ * <p>发现新版本时弹窗提供「访问官网 / 跳过更新 / 立即更新」三个入口；
+ * 下载、校验和安装过程中显示进度条与百分比，失败后可以重试。</p>
  *
  * <p>服务端只暴露版本信息和安装包，不参与签名校验，所以这里必须自己校验，
  * 避免被中间人替换成恶意安装包。GitHub 没有 MD5 时跳过 MD5，但签名校验始终保留。</p>
@@ -51,8 +53,8 @@ object AppUpdater {
 
     private const val UPDATE_JSON = "/app/update.json"
 
-    /** 固定 GitHub Releases 页面：更新弹窗的「去 GitHub 下载」入口 */
-    private const val GITHUB_RELEASES = "https://github.com/Justin-QY/QYmusic/releases"
+    /** 官网首页：更新弹窗的「访问官网」入口 */
+    private const val OFFICIAL_SITE = "https://yy.qyder.com/"
 
     /** 同一进程内避免启动检查和手动检查同时进行 */
     private var checking = false
@@ -218,7 +220,7 @@ object AppUpdater {
             return
         }
         val message = buildString {
-            append("发现新版本，可以现在更新，也可以稍后再说。\n\n")
+            append("发现新版本，建议立即更新，也可以先访问官网了解详情。\n\n")
             if (model.versionName.isNotBlank()) {
                 append("最新版本：").append(model.versionName).append('\n')
             }
@@ -242,19 +244,28 @@ object AppUpdater {
             .create()
         dialog.show()
 
-        view.findViewById<Button>(R.id.btn_update_later).setOnClickListener { dialog.dismiss() }
-        view.findViewById<Button>(R.id.btn_update_github).setOnClickListener {
-            openGitHubReleases(activity)
-        }
+        val skipButton = view.findViewById<Button>(R.id.btn_update_skip)
+        val siteButton = view.findViewById<Button>(R.id.btn_update_site)
+        skipButton.setOnClickListener { dialog.dismiss() }
+        siteButton.setOnClickListener { openOfficialSite(activity) }
         val updateButton = view.findViewById<Button>(R.id.btn_update_now)
         updateButton.setOnClickListener {
-            startDownload(activity, model, updateButton)
+            startDownload(
+                activity = activity,
+                model = model,
+                button = updateButton,
+                skipButton = skipButton,
+                siteButton = siteButton,
+                progressRow = view.findViewById(R.id.ll_update_progress),
+                progressBar = view.findViewById(R.id.update_progress),
+                progressText = view.findViewById(R.id.tv_update_progress),
+            )
         }
     }
 
-    private fun openGitHubReleases(activity: Activity) {
+    private fun openOfficialSite(activity: Activity) {
         try {
-            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GITHUB_RELEASES)))
+            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(OFFICIAL_SITE)))
         } catch (e: Exception) {
             toast("没有找到可用的浏览器")
         }
@@ -303,15 +314,34 @@ object AppUpdater {
         activity: AppCompatActivity,
         model: UpdateModel,
         button: Button,
+        skipButton: Button,
+        siteButton: Button,
+        progressRow: View,
+        progressBar: LinearProgressIndicator,
+        progressText: TextView,
     ) {
         val dir = File(activity.cacheDir, "update").apply { mkdirs() }
         val fileName = "qy-music-${model.versionName.ifBlank { "latest" }}.apk"
         val target = File(dir, fileName)
-        // 安装器返回 / 权限被拒 / 启动安装失败时，允许再次点击重试（仍不能跳过更新）
+
+        fun showProgress(text: String, indeterminate: Boolean, percent: Int = 0) {
+            progressRow.visibility = View.VISIBLE
+            progressBar.isIndeterminate = indeterminate
+            if (!indeterminate) {
+                progressBar.setProgressCompat(percent, true)
+            }
+            progressText.text = text
+        }
+
+        // 安装器返回 / 权限被拒 / 启动安装失败时，允许再次点击重试
         val canRetry = {
             if (!activity.isFinishing && !activity.isDestroyed) {
                 button.isEnabled = true
                 button.text = "重试"
+                skipButton.isEnabled = true
+                siteButton.isEnabled = true
+                progressRow.visibility = View.GONE
+                progressBar.isIndeterminate = true
             }
         }
 
@@ -321,7 +351,9 @@ object AppUpdater {
                 val md5Matches = model.md5.isBlank() ||
                     md5(target).equals(model.md5, ignoreCase = true)
                 if (md5Matches && verifySignature(activity, target)) {
+                    button.isEnabled = false
                     button.text = "安装中"
+                    showProgress("安装中…", indeterminate = true)
                     install(activity, target, model, canRetry)
                     return@launch
                 }
@@ -329,7 +361,11 @@ object AppUpdater {
             }
 
             button.isEnabled = false
+            button.text = "下载中"
+            skipButton.isEnabled = false
+            siteButton.isEnabled = false
             target.delete()
+            showProgress("连接中…", indeterminate = true)
 
             // 主线路：当前渠道提供的地址；备用线路：服务器下发的 backupUrl
             val sources = listOf(model.url, model.backupUrl)
@@ -347,16 +383,27 @@ object AppUpdater {
             for ((index, source) in sources.withIndex()) {
                 try {
                     if (index > 0) {
-                        activity.runOnUiThread { button.text = "切换备用线路…" }
-                    }
-                    val file = downloadToFile(source, target) { p ->
                         activity.runOnUiThread {
-                            button.text = if (p >= 100) "校验中" else "下载中 $p%"
+                            showProgress("切换备用线路…", indeterminate = true)
+                        }
+                    }
+                    val file = downloadToFile(source, target) { read, total ->
+                        activity.runOnUiThread {
+                            if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                            if (total > 0) {
+                                val percent = ((read * 100) / total).toInt().coerceIn(0, 100)
+                                showProgress("$percent%", indeterminate = false, percent = percent)
+                            } else {
+                                showProgress(read.formatBytes(), indeterminate = true)
+                            }
                         }
                     }
 
                     if (!file.isFile || file.length() <= 0L) {
                         throw IllegalStateException("下载文件为空")
+                    }
+                    activity.runOnUiThread {
+                        showProgress("校验中…", indeterminate = true)
                     }
                     // GitHub 不提供 MD5 时跳过 MD5，但签名校验始终保留
                     if (model.md5.isNotBlank() && !md5(file).equals(model.md5, ignoreCase = true)) {
@@ -367,7 +414,10 @@ object AppUpdater {
                         file.delete()
                         throw IllegalStateException("安装包签名与当前版本不一致")
                     }
-                    button.text = "安装中"
+                    activity.runOnUiThread {
+                        button.text = "安装中"
+                        showProgress("安装中…", indeterminate = true)
+                    }
                     install(activity, file, model, canRetry)
                     return@launch
                 } catch (e: Exception) {
@@ -376,7 +426,7 @@ object AppUpdater {
                 }
             }
 
-            // 强制更新：下载失败只能重试，弹窗保持不可取消
+            // 下载失败：恢复按钮，允许重试或跳过
             canRetry()
             toast("更新失败：${lastError?.message ?: "未知错误"}")
         }
@@ -385,7 +435,7 @@ object AppUpdater {
     private suspend fun downloadToFile(
         url: String,
         target: File,
-        onProgress: (Int) -> Unit,
+        onProgress: (read: Long, total: Long) -> Unit,
     ): File = withContext(Dispatchers.IO) {
         val client = OkHttpClient.Builder()
             .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
@@ -414,7 +464,7 @@ object AppUpdater {
                             val percent = ((read * 100) / total).toInt().coerceIn(0, 100)
                             if (percent != last) {
                                 last = percent
-                                onProgress(percent)
+                                onProgress(read, total)
                             }
                         }
                     }
