@@ -171,6 +171,20 @@ public interface NetEaseService {
                            @Query("offset") int offset);
 
     /**
+     * 账号每日推荐歌曲（需要登录 Cookie）
+     */
+    @GET("v3/discovery/recommend/songs")
+    @Headers({REFERER_HEADER, UA_HEADER})
+    JsonNode recommendSongs(@Header("Cookie") String cookie);
+
+    /**
+     * 账号每日推荐歌单（需要登录 Cookie）
+     */
+    @GET("v1/discovery/recommend/resource")
+    @Headers({REFERER_HEADER, UA_HEADER})
+    JsonNode recommendPlaylists(@Header("Cookie") String cookie);
+
+    /**
      * 用户收藏的歌手
      *
      * <p>网页版要求 POST + csrf_token；旧版 GET 会返回 301「未登录」。</p>

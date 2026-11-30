@@ -54,4 +54,16 @@ public class NeteaseUserController {
                                      @RequestParam(defaultValue = "30") int pageSize) {
         return neteaseUserService.liked(cookie, uid, pageNo, pageSize);
     }
+
+    @Operation(summary = "账号每日推荐歌曲")
+    @GetMapping("/recommend/songs")
+    public Result<List<Music>> recommendSongs(@RequestParam String cookie) {
+        return neteaseUserService.recommendSongs(cookie);
+    }
+
+    @Operation(summary = "账号每日推荐歌单")
+    @GetMapping("/recommend/playlists")
+    public Result<List<PlayList>> recommendPlaylists(@RequestParam String cookie) {
+        return neteaseUserService.recommendPlaylists(cookie);
+    }
 }

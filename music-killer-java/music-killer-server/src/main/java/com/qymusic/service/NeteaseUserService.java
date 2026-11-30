@@ -141,6 +141,74 @@ public class NeteaseUserService {
         }
     }
 
+    /**
+     * 账号每日推荐歌曲（首页「我的云端」使用）
+     */
+    public Result<List<Music>> recommendSongs(String cookie) {
+        if (!StringUtils.hasText(cookie)) {
+            return Result.error("请先登录网易云账号");
+        }
+        try {
+            JsonNode root = netEaseService.recommendSongs(cookie);
+            int code = root == null ? -1 : root.path("code").asInt(200);
+            if (code != 200) {
+                log.warn("获取每日推荐歌曲失败 code={}", code);
+                return Result.error("登录已失效，请重新登录网易云");
+            }
+            JsonNode daily = root.path("data").path("dailySongs");
+            List<Long> ids = new ArrayList<>();
+            if (daily.isArray()) {
+                for (JsonNode song : daily) {
+                    long id = song.path("id").asLong(0);
+                    if (id > 0) {
+                        ids.add(id);
+                    }
+                }
+            }
+            return Result.success(catalogService.songsByIds(ids));
+        } catch (Exception e) {
+            log.warn("获取每日推荐歌曲失败: {}", e.getMessage());
+            return Result.error("获取每日推荐失败，请稍后重试");
+        }
+    }
+
+    /**
+     * 账号每日推荐歌单（首页「我的云端」使用）
+     */
+    public Result<List<PlayList>> recommendPlaylists(String cookie) {
+        if (!StringUtils.hasText(cookie)) {
+            return Result.error("请先登录网易云账号");
+        }
+        try {
+            JsonNode root = netEaseService.recommendPlaylists(cookie);
+            int code = root == null ? -1 : root.path("code").asInt(200);
+            if (code != 200) {
+                log.warn("获取每日推荐歌单失败 code={}", code);
+                return Result.error("登录已失效，请重新登录网易云");
+            }
+            JsonNode array = root.path("recommend");
+            List<PlayList> list = new ArrayList<>();
+            if (array.isArray()) {
+                for (JsonNode node : array) {
+                    PlayList playlist = toPlayList(node);
+                    if (!StringUtils.hasText(playlist.getImg())) {
+                        String cover = node.path("picUrl").asText("");
+                        playlist.setImg(cover);
+                        playlist.setImg700(cover);
+                    }
+                    if (playlist.getTotal() == null || playlist.getTotal() == 0) {
+                        playlist.setTotal(node.path("trackCount").asInt(0));
+                    }
+                    list.add(playlist);
+                }
+            }
+            return Result.success(list);
+        } catch (Exception e) {
+            log.warn("获取每日推荐歌单失败: {}", e.getMessage());
+            return Result.error("获取每日推荐失败，请稍后重试");
+        }
+    }
+
     /** 从 Cookie 中取 __csrf，网易云私有接口要求 body 里的 csrf_token 与之一致 */
     private String csrfToken(String cookie) {
         if (cookie == null) {
