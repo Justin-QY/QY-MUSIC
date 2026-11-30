@@ -2,6 +2,8 @@ package com.qymusic.app.ui.fragment.cloud
 
 import androidx.core.os.bundleOf
 import androidx.lifecycle.lifecycleScope
+import com.drake.brv.annotaion.DividerOrientation
+import com.drake.brv.utils.dividerSpace
 import com.drake.brv.utils.grid
 import com.drake.brv.utils.models
 import com.drake.brv.utils.setup
@@ -37,7 +39,8 @@ class CloudAllFragment : BaseMusicAppbarFragment<FragmentCloudAllBinding>(R.layo
     override fun initView() {
         when (type) {
             "liked" -> binding.rvAll.setupMusicRv(this)
-            "playlists" -> binding.rvAll.grid(3, 12.dp).setup {
+            "playlists" -> binding.rvAll.grid(3)
+                .dividerSpace(12.dp, DividerOrientation.GRID).setup {
                 addType<PlayListModel>(R.layout.item_playlist)
                 R.id.item_playlist.onClick {
                     navController.navigate(
@@ -46,7 +49,8 @@ class CloudAllFragment : BaseMusicAppbarFragment<FragmentCloudAllBinding>(R.layo
                     )
                 }
             }
-            else -> binding.rvAll.grid(3, 12.dp).setup {
+            else -> binding.rvAll.grid(3)
+                .dividerSpace(12.dp, DividerOrientation.GRID).setup {
                 addType<ArtistModel>(R.layout.item_grid_artist)
                 R.id.item_artist.onClick {
                     navController.navigate(

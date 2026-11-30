@@ -78,6 +78,8 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
     private val loginLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode == android.app.Activity.RESULT_OK) {
+                // WebView 登录可能换了账号，旧缓存先清掉，避免先闪一下上个账号的数据
+                CloudRepository.clearPlatform(platform)
                 invalidateData()
                 refreshUi()
             }
@@ -456,6 +458,22 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
     private fun loadData(force: Boolean = false) {
         val target = platform
         val now = System.currentTimeMillis()
+
+        val isNeteaseTarget = target == PlatformLoginActivity.PLATFORM_NETEASE
+
+        // 先渲染缓存，进入云端页立即有内容。
+        // 注意：视图重建（切底栏再回来）后会清空 bound* 并移除所有子 View，
+        // 所以这里必须放在「60 秒内直接返回」之前，否则页面会空白到缓存过期。
+        CloudDataCache.get<MusicModel>(CloudDataCache.likedKey(target))
+            ?.let { bindLiked(it.take(5)) }
+        CloudDataCache.get<PlayListModel>(CloudDataCache.playlistsKey(target))
+            ?.let { bindPlaylists(it.take(6)) }
+        CloudDataCache.get<ArtistModel>(CloudDataCache.artistsKey(target))
+            ?.let { bindArtists(it.take(6)) }
+        CloudDataCache.get<PlayListModel>(CloudDataCache.DAILY_KEY)
+            ?.let { bindDaily(it.take(10)) }
+
+        // 同一平台刚加载过且未过期：缓存已经铺好，无需再请求
         if (!force && target == loadedPlatform && now - loadedAt < DATA_TTL_MS) {
             return
         }
@@ -465,18 +483,6 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
         }
         loadJob?.cancel()
         loadPlatform = target
-
-        val isNeteaseTarget = target == PlatformLoginActivity.PLATFORM_NETEASE
-
-        // 先渲染缓存，进入云端页立即有内容
-        CloudDataCache.get<MusicModel>(CloudDataCache.likedKey(target))
-            ?.let { bindLiked(it.take(5)) }
-        CloudDataCache.get<PlayListModel>(CloudDataCache.playlistsKey(target))
-            ?.let { bindPlaylists(it.take(6)) }
-        CloudDataCache.get<ArtistModel>(CloudDataCache.artistsKey(target))
-            ?.let { bindArtists(it.take(6)) }
-        CloudDataCache.get<PlayListModel>(CloudDataCache.DAILY_KEY)
-            ?.let { bindDaily(it.take(10)) }
 
         val likedKey = CloudDataCache.likedKey(target)
         val playlistsKey = CloudDataCache.playlistsKey(target)
