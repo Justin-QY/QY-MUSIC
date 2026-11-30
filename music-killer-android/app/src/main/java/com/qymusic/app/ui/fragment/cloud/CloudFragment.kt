@@ -519,11 +519,12 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
                     return@launch
                 }
 
-                // 单项失败时保留缓存里已有的内容，不再清空
-                dailyData?.let { bindDaily(it.take(10)) }
-                likedData?.let { bindLiked(it.take(5)) }
-                playlistsData?.let { bindPlaylists(it.take(6)) }
-                artistsData?.let { bindArtists(it.take(6)) }
+                // 单项失败或返回空列表时保留缓存里已有的内容，不再清空。
+                // 网易云私有接口偶发 301/空数据，直接覆盖会让「我喜欢的音乐」「收藏的歌手」变空白。
+                dailyData?.takeIf { it.isNotEmpty() }?.let { bindDaily(it.take(10)) }
+                likedData?.takeIf { it.isNotEmpty() }?.let { bindLiked(it.take(5)) }
+                playlistsData?.takeIf { it.isNotEmpty() }?.let { bindPlaylists(it.take(6)) }
+                artistsData?.takeIf { it.isNotEmpty() }?.let { bindArtists(it.take(6)) }
 
                 loadedPlatform = target
                 loadedAt = System.currentTimeMillis()
