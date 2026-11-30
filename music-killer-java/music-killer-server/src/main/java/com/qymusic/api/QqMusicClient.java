@@ -67,6 +67,15 @@ public class QqMusicClient {
                 comm.put("uin", 0L);
             }
             comm.put("authst", authst);
+            // 扫码登录拿到的 musickey 需要配合 tmeLoginType 才会被认；
+            // 从登录 Cookie 里透传，缺失时不写，避免影响匿名请求。
+            String loginType = cookieValue(cookie, "tmeLoginType").replaceAll("\\D", "");
+            if (!authst.isBlank() && !loginType.isBlank()) {
+                try {
+                    comm.put("tmeLoginType", Long.parseLong(loginType));
+                } catch (Exception ignored) {
+                }
+            }
             comm.put("g_tk", 5381);
             comm.put("g_tk_new_20200303", 5381);
             comm.put("format", "json");
@@ -377,7 +386,7 @@ public class QqMusicClient {
         }
         java.util.Set<String> keep = java.util.Set.of(
                 "uin", "qqmusic_key", "qm_keyst", "musickey", "musicid",
-                "p_skey", "skey", "RK", "qqmusic_uin");
+                "p_skey", "skey", "RK", "qqmusic_uin", "tmeLoginType");
         StringBuilder sb = new StringBuilder();
         for (String part : cookie.split(";")) {
             String[] kv = part.trim().split("=", 2);
@@ -470,12 +479,18 @@ public class QqMusicClient {
     public String vkey(String songMid, String cookie, String quality) {
         String prefix = quality != null && quality.contains("flac") ? "F000" : "M500";
         String ext = prefix.startsWith("F") ? ".flac" : ".mp3";
+        // 登录态必须带真实 uin：param.uin 写死 "0" 会被 vkey 服务按匿名处理，
+        // 会员歌即使带着 musickey 也拿不到 purl（QPlayer 插件实测结论）。
+        String uin = cookieValue(cookie, "uin").replaceAll("\\D", "");
+        String musicKey = firstNonBlank(cookieValue(cookie, "qqmusic_key"),
+                cookieValue(cookie, "qm_keyst"), cookieValue(cookie, "musickey"));
+        boolean loggedIn = !musicKey.isBlank() && !uin.isBlank();
         ObjectNode param = MAPPER.createObjectNode();
         param.put("guid", "10000");
         param.putArray("songmid").add(songMid);
         param.putArray("songtype").add(0);
-        param.put("uin", "0");
-        param.put("loginflag", 1);
+        param.put("uin", loggedIn ? uin : "0");
+        param.put("loginflag", loggedIn ? 1 : 0);
         param.put("platform", "20");
         param.putArray("filename").add(prefix + songMid + ext);
         JsonNode data = post(24, 4_747_474, "music.vkey.GetVkey", "UrlGetVkey", param, cookie);

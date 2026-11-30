@@ -87,7 +87,7 @@ public class KugouClient {
     // ------------------------------------------------------------------ 曲库
 
     /**
-     * 搜索歌曲。返回 data.lists 的原始节点（字段见 {@code song_search_v2}）。
+     * 搜索歌曲。返回 data.lists（{@code song_search_v2}）或 data.info（mobilecdn）原始节点。
      */
     public JsonNode searchSong(String keyword, int page, int size) {
         String url = SONG_SEARCH
@@ -101,7 +101,35 @@ public class KugouClient {
         Map<String, String> headers = new LinkedHashMap<>();
         headers.put("Referer", REF_MOBILE);
         headers.put("Accept", "application/json");
-        return getJson(url, UA_MOBILE, headers, null);
+        JsonNode root = getJson(url, UA_MOBILE, headers, null);
+        if (hasSearchSongs(root)) {
+            return root;
+        }
+        // 机房出口 IP 访问 songsearch 会被酷狗返回 total=0 的空壳，
+        // 回退到 mobilecdn 的搜索接口（数据结构为 data.info，字段见 toMusic）
+        String fallback = MOBILE_CDN + "/search/song?format=json"
+                + "&keyword=" + encode(keyword == null ? "" : keyword)
+                + "&page=" + Math.max(1, page)
+                + "&pagesize=" + Math.min(100, Math.max(1, size))
+                + "&showtype=1";
+        JsonNode alt = getJson(fallback, UA_MOBILE, null, null);
+        return hasSearchSongs(alt) ? alt : root;
+    }
+
+    private boolean hasSearchSongs(JsonNode root) {
+        JsonNode data = root == null ? null : root.path("data");
+        if (data == null || data.isMissingNode() || data.isNull()) {
+            return false;
+        }
+        if (data.path("total").asInt(0) > 0) {
+            return true;
+        }
+        JsonNode lists = data.path("lists");
+        if (lists.isArray() && !lists.isEmpty()) {
+            return true;
+        }
+        JsonNode info = data.path("info");
+        return info.isArray() && !info.isEmpty();
     }
 
     public JsonNode searchAlbum(String keyword, int page, int size) {

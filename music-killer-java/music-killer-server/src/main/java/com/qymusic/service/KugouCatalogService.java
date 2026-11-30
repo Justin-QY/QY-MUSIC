@@ -149,6 +149,10 @@ public class KugouCatalogService {
         }
         JsonNode root = kugouClient.searchSong(keyword, 1, 10);
         JsonNode list = root == null ? null : root.path("data").path("lists");
+        if (list == null || !list.isArray()) {
+            // mobilecdn 兜底搜索返回的是 data.info
+            list = root == null ? null : root.path("data").path("info");
+        }
         Set<String> keys = new LinkedHashSet<>();
         if (list != null && list.isArray()) {
             for (JsonNode node : list) {

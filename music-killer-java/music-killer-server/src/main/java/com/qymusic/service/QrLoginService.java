@@ -274,8 +274,10 @@ public class QrLoginService {
                     return "";
                 }
                 String id = musicId.replaceFirst("^[oO]0*", "");
+                // tmeLoginType=2 是 QQ 扫码登录类型，vkey 等接口需要它才认 musickey
                 return "uin=" + id + "; musicid=" + id + "; musickey=" + musicKey
-                        + "; qqmusic_key=" + musicKey + "; qm_keyst=" + musicKey;
+                        + "; qqmusic_key=" + musicKey + "; qm_keyst=" + musicKey
+                        + "; tmeLoginType=2";
             }
         } catch (Exception e) {
             log.warn("QQ 扫码授权失败: {}", e.getMessage());
