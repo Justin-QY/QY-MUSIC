@@ -172,16 +172,27 @@ public interface NetEaseService {
 
     /**
      * 用户收藏的歌手
+     *
+     * <p>网页版要求 POST + csrf_token；旧版 GET 会返回 301「未登录」。</p>
      */
-    @GET("artist/sublist")
+    @FormUrlEncoded
+    @POST("artist/sublist")
     @Headers({REFERER_HEADER, UA_HEADER})
-    JsonNode artistSublist(@Header("Cookie") String cookie);
+    JsonNode artistSublist(@Header("Cookie") String cookie,
+                           @Field("csrf_token") String csrf,
+                           @Field("limit") int limit,
+                           @Field("offset") int offset,
+                           @Field("total") boolean total);
 
     /**
      * 我喜欢的音乐 ID 列表
+     *
+     * <p>同样需要 csrf_token，否则返回 301。</p>
      */
     @FormUrlEncoded
     @POST("song/like/get")
     @Headers({REFERER_HEADER, UA_HEADER})
-    JsonNode likedIds(@Header("Cookie") String cookie, @Field("userid") long uid);
+    JsonNode likedIds(@Header("Cookie") String cookie,
+                      @Field("csrf_token") String csrf,
+                      @Field("userid") long uid);
 }

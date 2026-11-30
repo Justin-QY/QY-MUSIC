@@ -87,8 +87,13 @@ public class NeteaseUserService {
             return Result.error("请先登录网易云账号");
         }
         try {
-            JsonNode root = netEaseService.artistSublist(cookie);
-            JsonNode array = root == null ? null : root.path("data");
+            JsonNode root = netEaseService.artistSublist(cookie, csrfToken(cookie), 1000, 0, true);
+            int code = root == null ? -1 : root.path("code").asInt(200);
+            if (code != 200) {
+                log.warn("获取收藏歌手失败 code={}", code);
+                return Result.error("登录已失效，请重新登录网易云");
+            }
+            JsonNode array = root.path("data");
             List<Artist> list = new ArrayList<>();
             if (array != null && array.isArray()) {
                 for (JsonNode node : array) {
@@ -110,8 +115,13 @@ public class NeteaseUserService {
             return Result.error("请先登录网易云账号");
         }
         try {
-            JsonNode root = netEaseService.likedIds(cookie, uid);
-            JsonNode idsNode = root == null ? null : root.path("ids");
+            JsonNode root = netEaseService.likedIds(cookie, csrfToken(cookie), uid);
+            int code = root == null ? -1 : root.path("code").asInt(200);
+            if (code != 200) {
+                log.warn("获取喜欢的音乐失败 code={}", code);
+                return Result.error("登录已失效，请重新登录网易云");
+            }
+            JsonNode idsNode = root.path("ids");
             if (idsNode == null || !idsNode.isArray()) {
                 return Result.success(List.of());
             }
@@ -129,6 +139,20 @@ public class NeteaseUserService {
             log.warn("获取喜欢的音乐失败: {}", e.getMessage());
             return Result.error("获取喜欢的音乐失败，请稍后重试");
         }
+    }
+
+    /** 从 Cookie 中取 __csrf，网易云私有接口要求 body 里的 csrf_token 与之一致 */
+    private String csrfToken(String cookie) {
+        if (cookie == null) {
+            return "";
+        }
+        for (String part : cookie.split(";")) {
+            int index = part.indexOf('=');
+            if (index > 0 && "__csrf".equals(part.substring(0, index).trim())) {
+                return part.substring(index + 1).trim();
+            }
+        }
+        return "";
     }
 
     private PlayList toPlayList(JsonNode node) {
