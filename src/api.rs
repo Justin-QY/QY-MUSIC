@@ -5,7 +5,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::de::DeserializeOwned;
 
 use crate::model::{
-    Account, ApiResp, Music, MusicRank, Page, PlayInfo, PlayList,
+    Account, ApiResp, LxScript, LxStatus, Music, MusicRank, Page, PlayInfo, PlayList, QrCreate,
+    QrPoll,
 };
 
 pub const BASE_API: &str = "https://api.qyder.com";
@@ -46,10 +47,6 @@ impl Api {
             http,
             catalog_source: catalog_source.to_string(),
         }
-    }
-
-    pub fn catalog_source(&self) -> &str {
-        &self.catalog_source
     }
 
     /// 曲库相关接口跟随设置里的音源前缀：酷狗 /kg，QQ /qq
@@ -97,6 +94,68 @@ impl Api {
         }
         let env: ApiResp<T> =
             serde_json::from_str(&body).map_err(|e| format!("数据解析失败：{e}"))?;
+        if env.code != 200 {
+            return Err(env
+                .msg
+                .filter(|m| !m.trim().is_empty())
+                .unwrap_or_else(|| format!("接口错误（code={}）", env.code)));
+        }
+        env.data.ok_or_else(|| "接口返回为空".to_string())
+    }
+
+    async fn post_json<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: serde_json::Value,
+    ) -> Result<T, String> {
+        let url = format!("{BASE_API}{path}");
+        let resp = self
+            .sign(self.http.post(&url).json(&body))
+            .send()
+            .await
+            .map_err(|e| format!("网络错误：{e}"))?;
+        let status = resp.status();
+        let text = resp
+            .text()
+            .await
+            .map_err(|e| format!("读取响应失败：{e}"))?;
+        if !status.is_success() {
+            return Err(format!(
+                "服务器返回 {status}：{}",
+                text.chars().take(120).collect::<String>()
+            ));
+        }
+        let env: ApiResp<T> =
+            serde_json::from_str(&text).map_err(|e| format!("数据解析失败：{e}"))?;
+        if env.code != 200 {
+            return Err(env
+                .msg
+                .filter(|m| !m.trim().is_empty())
+                .unwrap_or_else(|| format!("接口错误（code={}）", env.code)));
+        }
+        env.data.ok_or_else(|| "接口返回为空".to_string())
+    }
+
+    async fn post_empty<T: DeserializeOwned>(&self, path: &str) -> Result<T, String> {
+        let url = format!("{BASE_API}{path}");
+        let resp = self
+            .sign(self.http.post(&url))
+            .send()
+            .await
+            .map_err(|e| format!("网络错误：{e}"))?;
+        let status = resp.status();
+        let text = resp
+            .text()
+            .await
+            .map_err(|e| format!("读取响应失败：{e}"))?;
+        if !status.is_success() {
+            return Err(format!(
+                "服务器返回 {status}：{}",
+                text.chars().take(120).collect::<String>()
+            ));
+        }
+        let env: ApiResp<T> =
+            serde_json::from_str(&text).map_err(|e| format!("数据解析失败：{e}"))?;
         if env.code != 200 {
             return Err(env
                 .msg
@@ -196,6 +255,8 @@ impl Api {
         bridge: &str,
         qq_cookie: &str,
         kugou_cookie: &str,
+        native: bool,
+        lx: bool,
     ) -> Result<PlayInfo, String> {
         let id = music.id.to_string();
         let source = music.source_or_default().to_string();
@@ -216,7 +277,79 @@ impl Api {
         if source == "kg" && !kugou_cookie.is_empty() {
             query.push(("kgCookie".to_string(), kugou_cookie.to_string()));
         }
+        // 播放音源顺序：官方 → 落雪 LX → 第三方，关闭的来源让服务端跳过
+        if !native {
+            query.push(("native".to_string(), "0".to_string()));
+        }
+        if !lx {
+            query.push(("lx".to_string(), "0".to_string()));
+        }
         self.get("/play/info", query).await
+    }
+
+    /// ChKSz 第三方音源解析（仅网易云歌曲，客户端直连）。
+    pub async fn third_party_play_url(
+        &self,
+        music_id: i64,
+        bridge: &str,
+        key: &str,
+    ) -> Result<String, String> {
+        let level = match bridge {
+            "2000kflac" => "lossless",
+            "320kmp3" | "192kmp3" => "exhigh",
+            _ => "standard",
+        };
+        let resp = self
+            .http
+            .get("https://api.chksz.com/api/163_music")
+            .query(&[
+                ("id", music_id.to_string()),
+                ("level", level.to_string()),
+                ("apikey", key.to_string()),
+            ])
+            .header("User-Agent", "QY-MUSIC")
+            .timeout(Duration::from_secs(8))
+            .send()
+            .await
+            .map_err(|e| format!("第三方音源请求失败：{e}"))?;
+        let body: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("第三方音源数据解析失败：{e}"))?;
+        if body.get("code").and_then(|v| v.as_i64()) != Some(200) {
+            return Err("第三方音源未返回可用链接".to_string());
+        }
+        body.get("data")
+            .and_then(|v| v.get("url"))
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| "第三方音源未返回可用链接".to_string())
+    }
+
+    pub async fn third_party_test(&self, key: &str) -> Result<(), String> {
+        let resp = self
+            .http
+            .get("https://api.chksz.com/api/163_search")
+            .query(&[
+                ("keyword", "周杰伦".to_string()),
+                ("limit", "1".to_string()),
+                ("apikey", key.to_string()),
+            ])
+            .header("User-Agent", "QY-MUSIC")
+            .timeout(Duration::from_secs(8))
+            .send()
+            .await
+            .map_err(|e| format!("连接失败：{e}"))?;
+        let body: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("数据解析失败：{e}"))?;
+        if body.get("code").and_then(|v| v.as_i64()) == Some(200) {
+            Ok(())
+        } else {
+            Err("密钥不可用或连接失败".to_string())
+        }
     }
 
     pub async fn lyric(&self, music: &Music) -> Result<String, String> {
@@ -263,6 +396,98 @@ impl Api {
     }
 
     // ------------------------------------------------------------------ 云端账号
+
+    /// 创建扫码登录二维码。
+    pub async fn qr_create(&self, platform: &str) -> Result<QrCreate, String> {
+        let path = match platform {
+            "qq" => "/login/qr/qq",
+            "kg" => "/login/qr/kugou",
+            _ => "/login/qr/netease",
+        };
+        self.get(path, Vec::new()).await
+    }
+
+    /// 轮询扫码状态；QQ 使用 qrsig，网易云 / 酷狗使用 key。
+    pub async fn qr_poll(&self, platform: &str, session: &str) -> Result<QrPoll, String> {
+        match platform {
+            "qq" => {
+                self.get(
+                    "/login/qr/qq/poll",
+                    params(&[("qrsig", session)]),
+                )
+                .await
+            }
+            "kg" => {
+                self.get(
+                    "/login/qr/kugou/poll",
+                    params(&[("key", session)]),
+                )
+                .await
+            }
+            _ => {
+                self.get(
+                    "/login/qr/netease/poll",
+                    params(&[("key", session)]),
+                )
+                .await
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ 落雪音源脚本
+
+    pub async fn lx_status(&self) -> Result<LxStatus, String> {
+        self.get("/lx/status", Vec::new()).await
+    }
+
+    pub async fn lx_scripts(&self) -> Result<Vec<LxScript>, String> {
+        self.get("/lx/scripts", Vec::new()).await
+    }
+
+    pub async fn lx_reload(&self) -> Result<String, String> {
+        self.post_empty("/lx/reload").await
+    }
+
+    /// 导入脚本到服务端外部目录并热加载。
+    pub async fn lx_import(&self, filename: &str, code: &str) -> Result<serde_json::Value, String> {
+        self.post_json(
+            "/lx/import",
+            serde_json::json!({ "filename": filename, "code": code }),
+        )
+        .await
+    }
+
+    /// 端到端测试落雪引擎：先搜一首样例歌曲，再强制只走 LX 解析（native=0），
+    /// 能拿到播放地址才算通过。返回可直接展示的结果描述。
+    pub async fn lx_test(&self, quality: &str) -> Result<String, String> {
+        let started = std::time::Instant::now();
+        let page = self.search("wy", "周杰伦 晴天", 1, 3).await?;
+        let song = page
+            .data
+            .first()
+            .ok_or_else(|| "测试曲目搜索无结果".to_string())?;
+        let info = self.play_info(song, quality, "", "", false, true).await?;
+        let url = info.url.trim();
+        if url.is_empty() {
+            return Err("落雪脚本没有返回播放地址".to_string());
+        }
+        let host = reqwest::Url::parse(url)
+            .ok()
+            .and_then(|u| u.host_str().map(|h| h.to_string()))
+            .unwrap_or_else(|| "未知域名".to_string());
+        let source = if info.source.trim().is_empty() {
+            "来源未知".to_string()
+        } else {
+            info.source.trim().to_string()
+        };
+        Ok(format!(
+            "「{}」解析成功 · {}ms · {} · {}",
+            song.name,
+            started.elapsed().as_millis(),
+            source,
+            host
+        ))
+    }
 
     pub async fn account(&self, platform: &str, cookie: &str) -> Result<Account, String> {
         let path = match platform {

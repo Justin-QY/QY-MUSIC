@@ -4,6 +4,27 @@ mod api;
 mod audio;
 mod model;
 mod store;
+mod theme;
+#[cfg(windows)]
+mod web_login;
+
+#[cfg(not(windows))]
+mod web_login {
+    use std::sync::mpsc::{channel, Receiver, Sender};
+
+    #[derive(Debug)]
+    pub enum Event {
+        Cookie { platform: String, cookie: String },
+        Closed,
+        Failed { error: String },
+    }
+
+    pub fn start(_platform: &str) -> (Receiver<Event>, Sender<()>) {
+        let (tx, rx) = channel();
+        drop(tx);
+        (rx, channel().0)
+    }
+}
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -13,16 +34,15 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 use egui::{
-    Align, Align2, Color32, FontId, Frame, Layout, RichText, Sense, Stroke, TextureHandle,
+    Align, Align2, Color32, FontId, Frame, Layout, Rect, RichText, Sense, Stroke, TextureHandle,
     TextureOptions, Vec2,
 };
 
 use api::Api;
 use audio::{AudioCmd, AudioStatus};
-use model::{Account, Music, MusicRank, Page, PlayInfo, PlayList};
+use model::{Account, LxScript, LxStatus, Music, MusicRank, Page, PlayInfo, PlayList};
 use store::{audio_cache_dir, PlatformAccount, Store};
-
-const ACCENT: Color32 = Color32::from_rgb(194, 12, 12);
+use theme::{Icon, Palette, ACCENT};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PageKind {
@@ -83,6 +103,29 @@ enum Msg {
     CloudDailySongs(Vec<Music>),
     CloudDailyLists(Vec<PlayList>),
     CloudLoaded,
+    CloudLoginFailed(String),
+    QrImage {
+        generation: u64,
+        image: egui::ColorImage,
+    },
+    QrStatus {
+        generation: u64,
+        status: String,
+    },
+    QrSuccess {
+        generation: u64,
+        platform: String,
+        cookie: String,
+    },
+    QrFailed {
+        generation: u64,
+        error: String,
+    },
+    LxStatus(LxStatus),
+    LxScripts(Vec<LxScript>),
+    LxToast(String),
+    LxTest(Result<String, String>),
+    ThirdPartyTest(Result<(), String>),
     SearchFailed,
     Err(String),
 }
@@ -107,6 +150,29 @@ struct RankDetail {
     requested: i64,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LoginMethod {
+    Qr,
+    Web,
+    Cookie,
+}
+
+impl LoginMethod {
+    fn key(self) -> &'static str {
+        match self {
+            LoginMethod::Qr => "qr",
+            LoginMethod::Web => "web",
+            LoginMethod::Cookie => "cookie",
+        }
+    }
+}
+
+struct WebLoginSession {
+    platform: String,
+    rx: std::sync::mpsc::Receiver<web_login::Event>,
+    close_tx: std::sync::mpsc::Sender<()>,
+}
+
 struct CloudState {
     platform: String,
     cookie_input: String,
@@ -117,6 +183,12 @@ struct CloudState {
     daily_lists: Vec<PlayList>,
     loading: bool,
     loaded: bool,
+    login_method: LoginMethod,
+    qr_generation: u64,
+    qr_platform: String,
+    qr_texture: Option<TextureHandle>,
+    qr_status: String,
+    qr_busy: bool,
 }
 
 impl CloudState {
@@ -141,6 +213,12 @@ impl CloudState {
             daily_lists: Vec::new(),
             loading: false,
             loaded: false,
+            login_method: LoginMethod::Qr,
+            qr_generation: 0,
+            qr_platform: String::new(),
+            qr_texture: None,
+            qr_status: String::new(),
+            qr_busy: false,
         }
     }
 }
@@ -261,6 +339,10 @@ struct App {
     search_page: i64,
     search_total: i64,
     search_loading: bool,
+    /// 已经提交过搜索的关键字；`None` 表示还没搜过，显示居中的搜索落地页。
+    search_submitted: Option<String>,
+    /// 搜索框是否自动获得焦点（进入搜索页 / 点击历史词时用）。
+    search_focus: bool,
 
     detail: Option<PlaylistDetail>,
     rank_detail: Option<RankDetail>,
@@ -269,6 +351,19 @@ struct App {
     player: PlayerState,
     textures: TextureCache,
 
+    web_login: Option<WebLoginSession>,
+    web_login_pending: Option<String>,
+    lx_status: Option<LxStatus>,
+    lx_scripts: Vec<LxScript>,
+    lx_loaded: bool,
+    lx_loading: bool,
+    lx_import_open: bool,
+    lx_import_name: String,
+    lx_import_code: String,
+    lx_testing: bool,
+    /// 最近一次落雪测试结果：(是否通过, 描述)。
+    lx_test_note: Option<(bool, String)>,
+    third_party_testing: bool,
     toast: Option<(String, Instant)>,
     last_error: Option<String>,
     fav_tab_songs: bool,
@@ -283,7 +378,7 @@ struct App {
 
 impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        setup_fonts(&cc.egui_ctx);
+        theme::setup_fonts(&cc.egui_ctx);
 
         let rt = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
@@ -327,11 +422,25 @@ impl App {
             search_page: 0,
             search_total: 0,
             search_loading: false,
+            search_submitted: None,
+            search_focus: true,
             detail: None,
             rank_detail: None,
             cloud,
             player,
             textures,
+            web_login: None,
+            web_login_pending: None,
+            lx_status: None,
+            lx_scripts: Vec::new(),
+            lx_loaded: false,
+            lx_loading: false,
+            lx_import_open: false,
+            lx_import_name: "custom.js".to_string(),
+            lx_import_code: String::new(),
+            lx_testing: false,
+            lx_test_note: None,
+            third_party_testing: false,
             toast: None,
             last_error: None,
             fav_tab_songs: true,
@@ -352,15 +461,7 @@ impl App {
             return;
         }
         self.theme_dirty = false;
-        let mut visuals = if self.store.theme == "light" {
-            egui::Visuals::light()
-        } else {
-            egui::Visuals::dark()
-        };
-        visuals.selection.bg_fill = ACCENT;
-        visuals.selection.stroke = Stroke::new(1.0_f32, Color32::WHITE);
-        visuals.hyperlink_color = ACCENT;
-        ctx.set_visuals(visuals);
+        theme::apply(ctx, self.store.theme == "light");
     }
 
     fn save_store(&self) {
@@ -502,6 +603,11 @@ impl App {
         }
         let page = if reset { 1 } else { self.search_page + 1 };
         self.search_loading = true;
+        if reset {
+            self.search_submitted = Some(keyword.clone());
+            self.store.push_search_history(&keyword);
+            self.save_store();
+        }
         let source = self.search_source.clone();
         let api = self.api.clone();
         let tx = self.tx.clone();
@@ -541,6 +647,8 @@ impl App {
         self.cloud.daily_lists.clear();
         self.cloud.loaded = false;
         self.cloud.loading = false;
+        self.close_web_login();
+        self.reset_qr();
         self.cloud_enter();
     }
 
@@ -549,6 +657,11 @@ impl App {
         let acc = self.store.platform(&platform).clone();
         if acc.logged_in() && !self.cloud.loaded && !self.cloud.loading {
             self.load_cloud_data();
+        } else if !acc.logged_in()
+            && self.cloud.login_method == LoginMethod::Qr
+            && self.cloud.qr_platform != platform
+        {
+            self.start_qr_login();
         }
     }
 
@@ -585,11 +698,16 @@ impl App {
     fn login_cloud(&mut self) {
         let platform = self.cloud.platform.clone();
         let cookie = self.cloud.cookie_input.trim().to_string();
-        if cookie.is_empty() {
+        self.login_with_cookie(&platform, cookie);
+    }
+
+    fn login_with_cookie(&mut self, platform: &str, cookie: String) {
+        if cookie.trim().is_empty() {
             self.toast("请先粘贴 Cookie");
             return;
         }
         self.cloud.loading = true;
+        let platform = platform.to_string();
         let api = self.api.clone();
         let tx = self.tx.clone();
         self.rt.spawn(async move {
@@ -602,9 +720,342 @@ impl App {
                     });
                 }
                 Err(e) => {
-                    let _ = tx.send(Msg::Err(format!("登录失败：{e}")));
+                    let _ = tx.send(Msg::CloudLoginFailed(format!("登录失败：{e}")));
                 }
             }
+        });
+    }
+
+    fn set_login_method(&mut self, method: LoginMethod) {
+        if self.cloud.login_method == method {
+            return;
+        }
+        self.cloud.login_method = method;
+        match method {
+            LoginMethod::Qr => {
+                self.close_web_login();
+                self.start_qr_login();
+            }
+            LoginMethod::Web => {
+                self.reset_qr();
+            }
+            LoginMethod::Cookie => {
+                self.close_web_login();
+                self.reset_qr();
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ 扫码登录
+
+    fn reset_qr(&mut self) {
+        self.cloud.qr_generation = self.cloud.qr_generation.wrapping_add(1);
+        self.cloud.qr_platform.clear();
+        self.cloud.qr_texture = None;
+        self.cloud.qr_status.clear();
+        self.cloud.qr_busy = false;
+    }
+
+    fn start_qr_login(&mut self) {
+        let platform = self.cloud.platform.clone();
+        self.reset_qr();
+        let generation = self.cloud.qr_generation;
+        self.cloud.qr_platform = platform.clone();
+        self.cloud.qr_status = "正在获取二维码…".to_string();
+        self.cloud.qr_busy = true;
+
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        self.rt.spawn(async move {
+            let mut created = None;
+            let mut last_error = String::new();
+            for _ in 0..2 {
+                match api.qr_create(&platform).await {
+                    Ok(result) if !result.image.trim().is_empty() => {
+                        created = Some(result);
+                        break;
+                    }
+                    Ok(_) => last_error = "二维码图片为空".to_string(),
+                    Err(e) => last_error = e,
+                }
+            }
+            let Some(created) = created else {
+                let _ = tx.send(Msg::QrFailed {
+                    generation,
+                    error: if last_error.is_empty() {
+                        "二维码获取失败，请刷新".to_string()
+                    } else {
+                        last_error
+                    },
+                });
+                return;
+            };
+            let session = created.session_id(&platform).to_string();
+            if let Some(image) = decode_base64_image(&created.image) {
+                let _ = tx.send(Msg::QrImage { generation, image });
+            } else {
+                let _ = tx.send(Msg::QrFailed {
+                    generation,
+                    error: "二维码图片解析失败，请刷新".to_string(),
+                });
+                return;
+            }
+            if session.is_empty() {
+                let _ = tx.send(Msg::QrFailed {
+                    generation,
+                    error: "二维码信息缺失，请刷新".to_string(),
+                });
+                return;
+            }
+
+            let mut failures = 0;
+            for _ in 0..90 {
+                tokio::time::sleep(Duration::from_millis(2000)).await;
+                match api.qr_poll(&platform, &session).await {
+                    Ok(poll) => {
+                        failures = 0;
+                        match poll.status_or_waiting() {
+                            "success" => {
+                                let _ = tx.send(Msg::QrSuccess {
+                                    generation,
+                                    platform,
+                                    cookie: poll.cookie,
+                                });
+                                return;
+                            }
+                            "scanned" => {
+                                let _ = tx.send(Msg::QrStatus {
+                                    generation,
+                                    status: "已扫码，请在手机上确认".to_string(),
+                                });
+                            }
+                            "expired" => {
+                                let _ = tx.send(Msg::QrStatus {
+                                    generation,
+                                    status: "二维码已过期，请刷新".to_string(),
+                                });
+                                return;
+                            }
+                            "failed" => {
+                                let _ = tx.send(Msg::QrStatus {
+                                    generation,
+                                    status: "登录已取消".to_string(),
+                                });
+                                return;
+                            }
+                            _ => {}
+                        }
+                    }
+                    Err(_) => {
+                        failures += 1;
+                        if failures >= 3 {
+                            let _ = tx.send(Msg::QrStatus {
+                                generation,
+                                status: "网络异常，请刷新二维码".to_string(),
+                            });
+                            return;
+                        }
+                    }
+                }
+            }
+            let _ = tx.send(Msg::QrStatus {
+                generation,
+                status: "二维码已超时，请刷新".to_string(),
+            });
+        });
+    }
+
+    // ------------------------------------------------------------------ 网页登录
+
+    fn start_web_login(&mut self) {
+        self.close_web_login();
+        let platform = self.cloud.platform.clone();
+        let (rx, close_tx) = web_login::start(&platform);
+        self.web_login = Some(WebLoginSession {
+            platform,
+            rx,
+            close_tx,
+        });
+        self.web_login_pending = None;
+        self.toast("已打开网页登录窗口");
+    }
+
+    fn close_web_login(&mut self) {
+        if let Some(session) = self.web_login.take() {
+            let _ = session.close_tx.send(());
+        }
+        self.web_login_pending = None;
+    }
+
+    fn poll_web_login(&mut self) {
+        let mut events = Vec::new();
+        let mut disconnected = false;
+        if let Some(session) = self.web_login.as_ref() {
+            loop {
+                match session.rx.try_recv() {
+                    Ok(event) => events.push(event),
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        disconnected = true;
+                        break;
+                    }
+                }
+            }
+        }
+        for event in events {
+            match event {
+                web_login::Event::Cookie { platform, cookie } => {
+                    self.web_login_pending = Some(platform.clone());
+                    self.login_with_cookie(&platform, cookie);
+                }
+                web_login::Event::Closed => {
+                    self.web_login = None;
+                }
+                web_login::Event::Failed { error } => {
+                    self.web_login = None;
+                    self.toast(error);
+                }
+            }
+        }
+        if disconnected {
+            self.web_login = None;
+        }
+    }
+
+    // ------------------------------------------------------------------ 音源脚本
+
+    fn load_lx(&mut self) {
+        if self.lx_loading {
+            return;
+        }
+        self.lx_loaded = true;
+        self.fetch_lx();
+    }
+
+    /// 「刷新」：只重新读取状态与脚本列表，不触发服务端重载，代价小。
+    fn refresh_lx(&mut self) {
+        if self.lx_loading {
+            return;
+        }
+        self.fetch_lx();
+    }
+
+    fn fetch_lx(&mut self) {
+        self.lx_loading = true;
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        self.rt.spawn(async move {
+            if let Ok(status) = api.lx_status().await {
+                let _ = tx.send(Msg::LxStatus(status));
+            }
+            match api.lx_scripts().await {
+                Ok(scripts) => {
+                    let _ = tx.send(Msg::LxScripts(scripts));
+                }
+                Err(e) => {
+                    let _ = tx.send(Msg::LxToast(format!("读取音源脚本失败：{e}")));
+                }
+            }
+        });
+    }
+
+    /// 「重载引擎」：让服务端重新加载全部脚本（/lx/reload），再读取最新状态。
+    fn reload_lx(&mut self) {
+        if self.lx_loading {
+            return;
+        }
+        self.lx_loading = true;
+        self.lx_loaded = true;
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        self.rt.spawn(async move {
+            match api.lx_reload().await {
+                Ok(_) => {
+                    let _ = tx.send(Msg::LxToast("音源脚本已重新加载".to_string()));
+                }
+                Err(e) => {
+                    let _ = tx.send(Msg::LxToast(format!("刷新音源失败：{e}")));
+                }
+            }
+            if let Ok(status) = api.lx_status().await {
+                let _ = tx.send(Msg::LxStatus(status));
+            }
+            if let Ok(scripts) = api.lx_scripts().await {
+                let _ = tx.send(Msg::LxScripts(scripts));
+            } else {
+                let _ = tx.send(Msg::LxToast("读取音源脚本失败".to_string()));
+            }
+            // 由界面在收到结果后解除 loading 状态
+            let _ = tx.send(Msg::LxToast(String::new()));
+        });
+    }
+
+    /// 「测试」：用样例歌曲强制只走落雪解析一次，确认引擎真的能取到播放地址。
+    fn test_lx(&mut self) {
+        if self.lx_testing {
+            return;
+        }
+        self.lx_testing = true;
+        self.lx_test_note = None;
+        let quality = self.store.quality.clone();
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        self.rt.spawn(async move {
+            let result = api.lx_test(&quality).await;
+            let _ = tx.send(Msg::LxTest(result));
+        });
+    }
+
+    fn import_lx(&mut self) {
+        let name = self.lx_import_name.trim().to_string();
+        let code = self.lx_import_code.clone();
+        if code.trim().is_empty() {
+            self.toast("请先粘贴脚本内容");
+            return;
+        }
+        let filename = if name.is_empty() {
+            "custom.js".to_string()
+        } else if name.ends_with(".js") {
+            name
+        } else {
+            format!("{name}.js")
+        };
+        self.lx_loading = true;
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        self.rt.spawn(async move {
+            match api.lx_import(&filename, &code).await {
+                Ok(_) => {
+                    let _ = tx.send(Msg::LxToast("脚本已导入并热加载".to_string()));
+                    if let Ok(scripts) = api.lx_scripts().await {
+                        let _ = tx.send(Msg::LxScripts(scripts));
+                    }
+                    if let Ok(status) = api.lx_status().await {
+                        let _ = tx.send(Msg::LxStatus(status));
+                    }
+                }
+                Err(e) => {
+                    let _ = tx.send(Msg::LxToast(format!("导入失败：{e}")));
+                }
+            }
+        });
+    }
+
+    fn test_third_party(&mut self) {
+        let key = self.store.third_party_key();
+        if key.is_empty() {
+            self.toast("请先填写 ChKSz API 密钥");
+            return;
+        }
+        if self.third_party_testing {
+            return;
+        }
+        self.third_party_testing = true;
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        self.rt.spawn(async move {
+            let result = api.third_party_test(&key).await;
+            let _ = tx.send(Msg::ThirdPartyTest(result));
         });
     }
 
@@ -620,7 +1071,14 @@ impl App {
         self.cloud.daily_songs.clear();
         self.cloud.daily_lists.clear();
         self.cloud.loaded = false;
+        self.cloud.loading = false;
+        self.close_web_login();
+        self.reset_qr();
+        self.cloud.login_method = LoginMethod::Qr;
         self.toast("已退出云端账号");
+        if self.page == PageKind::Cloud {
+            self.start_qr_login();
+        }
     }
 
     // ------------------------------------------------------------------ 播放
@@ -652,6 +1110,7 @@ impl App {
         self.player.token = self.player.token.wrapping_add(1);
         let token = self.player.token;
         self.player.loading = true;
+        self.player.seek_preview = None;
         self.lyric_lines.clear();
         self.lyric_current = 0;
         self.lyric_for = None;
@@ -660,19 +1119,67 @@ impl App {
         let quality = self.store.quality.clone();
         let qq_cookie = self.store.qq.cookie.clone();
         let kg_cookie = self.store.kugou.cookie.clone();
+        let official = self.store.official_source;
+        let lx = self.store.lx_source;
+        let third_party = self.store.third_party_source;
+        let third_party_key = self.store.third_party_key();
         let api = self.api.clone();
         let tx = self.tx.clone();
         let play_music = music.clone();
         self.rt.spawn(async move {
-            let info = match api
-                .play_info(&play_music, &quality, &qq_cookie, &kg_cookie)
-                .await
-            {
-                Ok(info) => info,
-                Err(e) => {
-                    let _ = tx.send(Msg::Err(format!("获取播放地址失败：{e}")));
-                    return;
+            if !official && !lx && !(third_party && !third_party_key.is_empty()) {
+                let _ = tx.send(Msg::Err(
+                    "请至少在「播放音源」设置里启用一个音源".to_string(),
+                ));
+                return;
+            }
+
+            let mut info = if official || lx {
+                match api
+                    .play_info(&play_music, &quality, &qq_cookie, &kg_cookie, official, lx)
+                    .await
+                {
+                    Ok(info) if !info.url.trim().is_empty() => Some(info),
+                    Ok(_) => None,
+                    Err(e) => {
+                        if !third_party || third_party_key.is_empty() {
+                            let _ = tx.send(Msg::Err(format!("获取播放地址失败：{e}")));
+                            return;
+                        }
+                        None
+                    }
                 }
+            } else {
+                None
+            };
+
+            // 第三方音源只对网易云歌曲兜底
+            if info.is_none()
+                && third_party
+                && !third_party_key.is_empty()
+                && play_music.source_or_default() == "wy"
+            {
+                match api
+                    .third_party_play_url(play_music.id, &quality, &third_party_key)
+                    .await
+                {
+                    Ok(url) => {
+                        info = Some(PlayInfo {
+                            url,
+                            duration: play_music.duration as i64,
+                            ..Default::default()
+                        });
+                    }
+                    Err(e) => {
+                        let _ = tx.send(Msg::Err(format!("该歌曲暂无可用音源：{e}")));
+                        return;
+                    }
+                }
+            }
+
+            let Some(info) = info else {
+                let _ = tx.send(Msg::Err("该歌曲暂无可用音源，请换一首试试".to_string()));
+                return;
             };
             if info.url.trim().is_empty() {
                 let _ = tx.send(Msg::Err("没有可用的播放地址".to_string()));
@@ -707,16 +1214,19 @@ impl App {
         });
     }
 
+    fn is_playing(&self) -> bool {
+        self.player
+            .status
+            .lock()
+            .map(|s| s.playing)
+            .unwrap_or(false)
+    }
+
     fn toggle_play(&mut self) {
         if self.player.index.is_none() {
             return;
         }
-        let playing = self
-            .player
-            .status
-            .lock()
-            .map(|s| s.playing)
-            .unwrap_or(false);
+        let playing = self.is_playing();
         let _ = self.player.audio_tx.send(AudioCmd::SetPaused(playing));
     }
 
@@ -913,12 +1423,103 @@ impl App {
                 self.cloud.account = Some(account.clone());
                 self.cloud.loaded = false;
                 self.cloud.loading = false;
+                self.cloud.qr_busy = false;
+                self.cloud.qr_status = "登录成功".to_string();
+                if self.web_login_pending.as_deref() == Some(platform.as_str()) {
+                    if let Some(session) = self.web_login.take() {
+                        let _ = session.close_tx.send(());
+                    }
+                    self.web_login_pending = None;
+                }
                 self.toast(format!("已登录：{}", account.nickname));
                 if self.cloud.platform == platform {
                     self.load_cloud_data();
                 }
                 if platform == "wy" {
                     self.load_home_cloud();
+                }
+            }
+            Msg::CloudLoginFailed(text) => {
+                self.cloud.loading = false;
+                self.cloud.qr_busy = false;
+                self.toast(text);
+            }
+            Msg::QrImage { generation, image } => {
+                if generation != self.cloud.qr_generation {
+                    return;
+                }
+                let texture = ctx.load_texture(
+                    format!("qr-{generation}"),
+                    image,
+                    TextureOptions::NEAREST,
+                );
+                self.cloud.qr_texture = Some(texture);
+                self.cloud.qr_busy = false;
+                self.cloud.qr_status = format!(
+                    "请使用{}扫码",
+                    source_label(&self.cloud.platform)
+                );
+            }
+            Msg::QrStatus { generation, status } => {
+                if generation != self.cloud.qr_generation {
+                    return;
+                }
+                if status.contains("过期")
+                    || status.contains("超时")
+                    || status.contains("取消")
+                    || status.contains("异常")
+                {
+                    self.cloud.qr_busy = false;
+                }
+                self.cloud.qr_status = status;
+            }
+            Msg::QrSuccess {
+                generation,
+                platform,
+                cookie,
+            } => {
+                if generation != self.cloud.qr_generation {
+                    return;
+                }
+                self.cloud.qr_status = "登录成功".to_string();
+                self.cloud.qr_busy = false;
+                self.login_with_cookie(&platform, cookie);
+            }
+            Msg::QrFailed { generation, error } => {
+                if generation != self.cloud.qr_generation {
+                    return;
+                }
+                self.cloud.qr_busy = false;
+                self.cloud.qr_status = error;
+            }
+            Msg::LxStatus(status) => {
+                self.lx_status = Some(status);
+                self.lx_loading = false;
+            }
+            Msg::LxScripts(scripts) => {
+                self.lx_scripts = scripts;
+                self.lx_loading = false;
+            }
+            Msg::LxToast(text) => {
+                if text.is_empty() {
+                    self.lx_loading = false;
+                } else {
+                    self.lx_loading = false;
+                    self.toast(text);
+                }
+            }
+            Msg::LxTest(result) => {
+                self.lx_testing = false;
+                self.lx_test_note = Some(match result {
+                    Ok(note) => (true, note),
+                    Err(e) => (false, format!("落雪测试失败：{e}")),
+                });
+            }
+            Msg::ThirdPartyTest(result) => {
+                self.third_party_testing = false;
+                match result {
+                    Ok(()) => self.toast("连接成功，ChKSz 密钥可用"),
+                    Err(e) => self.toast(format!("连接失败：{e}")),
                 }
             }
             Msg::CloudLiked(v) => self.cloud.liked = v,
@@ -940,40 +1541,59 @@ impl App {
     // ------------------------------------------------------------------ 界面
 
     fn nav_panel(&mut self, ctx: &egui::Context) {
+        let p = Palette::from_ctx(ctx);
         egui::SidePanel::left("nav")
-            .exact_width(196.0)
+            .exact_width(220.0)
             .resizable(false)
+            .frame(
+                Frame::new()
+                    .fill(p.panel)
+                    .inner_margin(egui::Margin::symmetric(14, 20)),
+            )
             .show(ctx, |ui| {
-                ui.add_space(18.0);
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("QY").size(26.0).strong().color(ACCENT));
-                    ui.label(RichText::new("MUSIC").size(20.0).strong());
+                    let (logo, _) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::hover());
+                    ui.painter()
+                        .rect_filled(logo, egui::CornerRadius::same(11), p.accent);
+                    theme::paint_icon(
+                        ui.painter(),
+                        Rect::from_center_size(logo.center(), Vec2::splat(22.0)),
+                        Icon::Lyrics,
+                        Color32::WHITE,
+                    );
+                    ui.add_space(2.0);
+                    ui.vertical(|ui| {
+                        ui.label(theme::title_rich("QY MUSIC", 18.5).color(p.text));
+                        ui.label(
+                            RichText::new("桌面音乐播放器")
+                                .size(10.5)
+                                .color(p.weak),
+                        );
+                    });
                 });
+                ui.add_space(28.0);
                 ui.label(
-                    RichText::new("桌面版")
-                        .size(11.0)
-                        .color(ui.visuals().weak_text_color()),
+                    RichText::new("浏览")
+                        .size(10.5)
+                        .color(p.weak)
+                        .extra_letter_spacing(1.5),
                 );
-                ui.add_space(22.0);
+                ui.add_space(6.0);
 
                 let items = [
-                    (PageKind::Home, "发现音乐"),
-                    (PageKind::Ranks, "排行榜"),
-                    (PageKind::Search, "搜索"),
-                    (PageKind::Favorites, "我的收藏"),
-                    (PageKind::Cloud, "云端账号"),
-                    (PageKind::Settings, "设置"),
+                    (PageKind::Home, "发现音乐", Icon::Home),
+                    (PageKind::Ranks, "排行榜", Icon::Rank),
+                    (PageKind::Search, "搜索", Icon::Search),
+                    (PageKind::Favorites, "我的收藏", Icon::Heart),
+                    (PageKind::Cloud, "云端账号", Icon::Cloud),
+                    (PageKind::Settings, "设置", Icon::Settings),
                 ];
-                let width = ui.available_width();
-                for (page, label) in items {
+                for (page, label, icon) in items {
                     let selected = self.page == page
                         || (page == PageKind::Home
                             && (self.page == PageKind::PlaylistView
                                 || self.page == PageKind::RankView));
-                    let button = egui::Button::new(RichText::new(label).size(15.0))
-                        .selected(selected)
-                        .min_size(egui::vec2(width, 36.0));
-                    if ui.add(button).clicked() {
+                    if theme::nav_item(ui, icon, label, selected).clicked() {
                         self.page = page;
                         match page {
                             PageKind::Home | PageKind::Ranks => {
@@ -988,85 +1608,115 @@ impl App {
                                 }
                             }
                             PageKind::Cloud => self.cloud_enter(),
+                            PageKind::Search => self.search_focus = true,
                             _ => {}
                         }
                     }
-                    ui.add_space(4.0);
+                    ui.add_space(2.0);
                 }
 
                 ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
-                    ui.add_space(14.0);
+                    ui.add_space(10.0);
                     ui.label(
                         RichText::new("v0.1.0 · Rust + egui")
-                            .size(11.0)
-                            .color(ui.visuals().weak_text_color()),
+                            .size(10.5)
+                            .color(p.weak),
                     );
-                    ui.label(
-                        RichText::new("已移除手机端专属功能")
-                            .size(11.0)
-                            .color(ui.visuals().weak_text_color()),
-                    );
-                    ui.add_space(6.0);
+                    ui.add_space(2.0);
+                    ui.horizontal(|ui| {
+                        let (dot, _) = ui.allocate_exact_size(Vec2::splat(6.0), Sense::hover());
+                        ui.painter()
+                            .circle_filled(dot.center(), 3.0, ACCENT.gamma_multiply(0.9));
+                        ui.label(
+                            RichText::new("本地播放 · 无后台服务")
+                                .size(10.5)
+                                .color(p.weak),
+                        );
+                    });
+                    ui.add_space(8.0);
+                    ui.separator();
                 });
             });
     }
 
     fn central(&mut self, ctx: &egui::Context) {
-        egui::CentralPanel::default().show(ctx, |ui| {
-            if let Some(error) = self.last_error.clone() {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(format!("加载失败：{error}"))
-                            .color(Color32::from_rgb(255, 120, 110))
-                            .size(12.0),
-                    );
-                    if ui.small_button("关闭").clicked() {
-                        self.last_error = None;
+        let p = Palette::from_ctx(ctx);
+        egui::CentralPanel::default()
+            .frame(
+                Frame::new()
+                    .fill(p.bg)
+                    .inner_margin(egui::Margin::symmetric(28, 20)),
+            )
+            .show(ctx, |ui| {
+                if let Some(error) = self.last_error.clone() {
+                    Frame::new()
+                        .fill(p.accent_alpha(34))
+                        .corner_radius(10)
+                        .inner_margin(egui::Margin::symmetric(14, 9))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(format!("加载失败：{error}"))
+                                        .color(p.accent)
+                                        .size(12.0),
+                                );
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if ui.small_button("关闭").clicked() {
+                                        self.last_error = None;
+                                    }
+                                });
+                            });
+                        });
+                    ui.add_space(10.0);
+                }
+                let page = self.page;
+                match page {
+                    PageKind::PlaylistView => {
+                        self.playlist_page(ui);
+                        return;
                     }
-                });
-            }
-            let page = self.page;
-            match page {
-                PageKind::PlaylistView => {
-                    self.playlist_page(ui);
-                    return;
-                }
-                PageKind::RankView => {
-                    self.rank_page(ui);
-                    return;
-                }
-                _ => {}
-            }
-            egui::ScrollArea::vertical()
-                .auto_shrink([false, false])
-                .show(ui, |ui| match page {
-                    PageKind::Home => self.home_page(ui),
-                    PageKind::Ranks => self.ranks_page(ui),
-                    PageKind::Search => self.search_page(ui),
-                    PageKind::Favorites => self.favorites_page(ui),
-                    PageKind::Cloud => self.cloud_page(ui),
-                    PageKind::Settings => self.settings_page(ui),
+                    PageKind::RankView => {
+                        self.rank_page(ui);
+                        return;
+                    }
                     _ => {}
-                });
-        });
+                }
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| match page {
+                        PageKind::Home => self.home_page(ui),
+                        PageKind::Ranks => self.ranks_page(ui),
+                        PageKind::Search => self.search_page(ui),
+                        PageKind::Favorites => self.favorites_page(ui),
+                        PageKind::Cloud => self.cloud_page(ui),
+                        PageKind::Settings => self.settings_page(ui),
+                        _ => {}
+                    });
+            });
     }
 
     fn home_page(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(6.0);
+        let p = Palette::for_ui(ui);
         ui.horizontal(|ui| {
-            ui.heading("发现音乐");
-            if ui.button("刷新").clicked() {
-                self.load_home();
-            }
-            if self.home_loading {
-                ui.spinner();
-            }
+            theme::page_title(ui, "发现音乐", "为你精选的歌单与榜单");
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui
+                    .add(egui::Button::new(RichText::new("刷新").size(13.0)))
+                    .clicked()
+                {
+                    self.load_home();
+                }
+                if self.home_loading {
+                    ui.spinner();
+                }
+            });
         });
-        ui.add_space(4.0);
+        ui.add_space(16.0);
+        hero_banner(ui, &p);
 
-        section_title(ui, "推荐歌单");
+        theme::section_title(ui, "推荐歌单");
         if self.home_playlists.is_empty() {
-            ui.label(RichText::new("暂无推荐歌单").color(ui.visuals().weak_text_color()));
+            empty_hint(ui, "暂无推荐歌单");
         } else {
             let clicked = playlist_grid(ui, &mut self.textures, &self.home_playlists, 6);
             if let Some(index) = clicked {
@@ -1077,11 +1727,14 @@ impl App {
         }
 
         if !self.home_cloud_songs.is_empty() {
-            section_title(ui, "我的每日推荐");
+            theme::section_title(ui, "我的每日推荐");
             let songs = self.home_cloud_songs.clone();
             let favs = Api::favorite_keys(&self.store.favorite_songs);
             let current = self.player.current().map(|m| m.id);
-            if let Some(action) = song_list(ui, &mut self.textures, &songs, current, &favs, true) {
+            let playing = self.is_playing();
+            if let Some(action) =
+                song_list(ui, &mut self.textures, &songs, current, playing, &favs, true)
+            {
                 match action {
                     SongAction::Play(i) => self.play_list(songs.clone(), i),
                     SongAction::Favorite(i) => {
@@ -1097,7 +1750,7 @@ impl App {
         }
 
         if !self.home_cloud_lists.is_empty() {
-            section_title(ui, "账号推荐歌单");
+            theme::section_title(ui, "账号推荐歌单");
             let clicked = playlist_grid(ui, &mut self.textures, &self.home_cloud_lists, 6);
             if let Some(index) = clicked {
                 let id = self.home_cloud_lists[index].id;
@@ -1106,9 +1759,9 @@ impl App {
             }
         }
 
-        section_title(ui, "排行榜");
+        theme::section_title(ui, "排行榜");
         if self.home_ranks.is_empty() {
-            ui.label(RichText::new("暂无排行榜").color(ui.visuals().weak_text_color()));
+            empty_hint(ui, "暂无排行榜");
         } else {
             let clicked = rank_list(ui, &mut self.textures, &self.home_ranks);
             if let Some(index) = clicked {
@@ -1116,22 +1769,27 @@ impl App {
                 self.open_rank(rank);
             }
         }
+        ui.add_space(8.0);
     }
 
     fn ranks_page(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(6.0);
         ui.horizontal(|ui| {
-            ui.heading("排行榜");
-            if ui.button("刷新").clicked() {
-                self.load_home();
-            }
-            if self.home_loading {
-                ui.spinner();
-            }
+            theme::page_title(ui, "排行榜", "各平台热门榜单，实时更新");
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui
+                    .add(egui::Button::new(RichText::new("刷新").size(13.0)))
+                    .clicked()
+                {
+                    self.load_home();
+                }
+                if self.home_loading {
+                    ui.spinner();
+                }
+            });
         });
-        ui.add_space(4.0);
+        ui.add_space(16.0);
         if self.home_ranks.is_empty() {
-            ui.label(RichText::new("暂无数据").color(ui.visuals().weak_text_color()));
+            empty_hint(ui, "暂无数据");
         } else {
             let clicked = rank_list(ui, &mut self.textures, &self.home_ranks);
             if let Some(index) = clicked {
@@ -1142,58 +1800,323 @@ impl App {
     }
 
     fn search_page(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(6.0);
-        ui.heading("搜索");
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            let response = ui.add(
-                egui::TextEdit::singleline(&mut self.search_keyword)
-                    .hint_text("输入歌名、歌手或专辑")
-                    .desired_width(340.0),
+        if self.search_submitted.is_none() {
+            self.search_landing(ui);
+        } else {
+            self.search_results(ui);
+        }
+    }
+
+    /// 搜索落地页：还没提交搜索时显示。居中大标题 + 大搜索框 + 平台切换，
+    /// 下方左边「搜索历史」右边「热门榜单」（榜单复用首页已加载的 /rank/index）。
+    fn search_landing(&mut self, ui: &mut egui::Ui) {
+        let p = Palette::for_ui(ui);
+        let history = self.store.search_history.clone();
+        let ranks: Vec<MusicRank> = self.home_ranks.iter().take(6).cloned().collect();
+
+        // 填满可视高度，让 hero 区块在页面里垂直居中。
+        ui.set_min_height(ui.available_height());
+        ui.vertical_centered(|ui| {
+            let width = (ui.available_width() - 40.0).clamp(360.0, 720.0);
+            ui.set_max_width(width);
+
+            ui.add_space((ui.available_height() * 0.12).min(72.0).max(12.0));
+            let (logo, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
+            ui.painter().rect_filled(logo, egui::CornerRadius::same(12), p.accent);
+            theme::paint_icon(
+                ui.painter(),
+                Rect::from_center_size(logo.center(), Vec2::splat(24.0)),
+                Icon::Search,
+                Color32::WHITE,
             );
-            let enter = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            if ui.button("搜索").clicked() || enter {
-                self.do_search(true);
-            }
-            ui.add_space(16.0);
-            for (source, label) in [("wy", "网易云"), ("qq", "QQ音乐"), ("kg", "酷狗")] {
-                if ui
-                    .selectable_label(self.search_source == source, label)
-                    .clicked()
-                    && self.search_source != source
-                {
-                    self.search_source = source.to_string();
-                    if !self.search_keyword.trim().is_empty() {
+            ui.add_space(14.0);
+            ui.label(
+                RichText::new("想听点什么？")
+                    .font(theme::display(30.0))
+                    .color(p.text)
+                    .strong(),
+            );
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new("在网易云 / QQ音乐 / 酷狗中查找歌曲、歌手或专辑")
+                    .size(13.0)
+                    .color(p.weak),
+            );
+            ui.add_space(22.0);
+
+            // 大搜索框：圆角胶囊 + 搜索按钮内嵌在右侧。
+            let frame = Frame::new()
+                .fill(p.card)
+                .corner_radius(28)
+                .stroke(Stroke::new(1.5_f32, p.stroke_strong))
+                .inner_margin(egui::Margin::symmetric(22, 6));
+            let response = frame.show(ui, |ui| {
+                ui.set_min_height(52.0);
+                ui.horizontal(|ui| {
+                    let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
+                    theme::paint_icon(ui.painter(), icon_rect, Icon::Search, p.weak);
+                    ui.add_space(6.0);
+                    let input = ui.add(
+                        egui::TextEdit::singleline(&mut self.search_keyword)
+                            .frame(false)
+                            .hint_text("输入歌名、歌手或专辑，回车搜索")
+                            .font(FontId::proportional(16.0))
+                            .desired_width(
+                                (ui.available_width() - 116.0).max(160.0),
+                            ),
+                    );
+                    if self.search_focus {
+                        input.request_focus();
+                        self.search_focus = false;
+                    }
+                    if input.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                         self.do_search(true);
                     }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if theme::accent_button(ui, "搜索").clicked() {
+                            self.do_search(true);
+                        }
+                    });
+                });
+            });
+            // 点击输入框附近任意空白也把焦点给输入框，省得用户非得点中文字区。
+            if response.response.hovered() && ui.input(|i| i.pointer.any_click()) {
+                self.search_focus = true;
+            }
+
+            ui.add_space(14.0);
+            ui.vertical_centered(|ui| {
+                if theme::segmented(
+                    ui,
+                    &mut self.search_source,
+                    &[("wy", "网易云"), ("qq", "QQ音乐"), ("kg", "酷狗")],
+                ) && !self.search_keyword.trim().is_empty()
+                {
+                    self.do_search(true);
+                }
+            });
+        });
+
+        // 下方：搜索历史 / 热门榜单。
+        let has_history = !history.is_empty();
+        let has_ranks = !ranks.is_empty();
+        if has_history || has_ranks {
+            ui.add_space(36.0);
+            ui.horizontal(|ui| {
+                let half = (ui.available_width() - 24.0) / 2.0;
+                ui.allocate_ui_with_layout(
+                    Vec2::new(half, 0.0),
+                    Layout::top_down(Align::LEFT),
+                    |ui| {
+                        ui.set_width(half);
+                        if has_history {
+                            self.search_history_block(ui, &history);
+                        }
+                    },
+                );
+                ui.add_space(24.0);
+                ui.allocate_ui_with_layout(
+                    Vec2::new(half, 0.0),
+                    Layout::top_down(Align::LEFT),
+                    |ui| {
+                        ui.set_width(half);
+                        if has_ranks {
+                            self.search_ranks_block(ui, &ranks);
+                        }
+                    },
+                );
+            });
+        }
+    }
+
+    /// 「搜索历史」：一排可点的标签，每个标签悬停时右侧出现 × 可单条删除，右上角可清空。
+    fn search_history_block(&mut self, ui: &mut egui::Ui, history: &[String]) {
+        let p = Palette::for_ui(ui);
+        ui.horizontal(|ui| {
+            theme::section_title(ui, "搜索历史");
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui
+                    .add(
+                        egui::Button::new(RichText::new("清空").size(11.5).color(p.weak))
+                            .frame(false),
+                    )
+                    .on_hover_text("清空全部搜索历史")
+                    .clicked()
+                {
+                    self.store.clear_search_history();
+                    self.save_store();
+                }
+            });
+        });
+        ui.add_space(2.0);
+        let mut remove: Option<String> = None;
+        let mut picked: Option<String> = None;
+        // 标签云：按可用宽度自动换行，宽度不一的标签也能自然流动。
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(10.0, 10.0);
+            for keyword in history {
+                match search_tag(ui, keyword, p.weak) {
+                    TagAction::Click => picked = Some(keyword.clone()),
+                    TagAction::Remove => remove = Some(keyword.clone()),
+                    TagAction::None => {}
                 }
             }
         });
-        ui.add_space(6.0);
+        if let Some(keyword) = remove {
+            self.store.remove_search_history(&keyword);
+            self.save_store();
+        }
+        if let Some(keyword) = picked {
+            self.search_keyword = keyword;
+            self.do_search(true);
+        }
+    }
+
+    /// 「热门榜单」：复用首页已加载的榜单，点击直达榜单详情。
+    fn search_ranks_block(&mut self, ui: &mut egui::Ui, ranks: &[MusicRank]) {
+        let p = Palette::for_ui(ui);
+        theme::section_title(ui, "热门榜单");
+        ui.add_space(2.0);
+        let mut clicked: Option<usize> = None;
+        for (index, rank) in ranks.iter().enumerate() {
+            let (row, response) =
+                ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::click());
+            let hovered = response.hovered();
+            let painter = ui.painter().clone();
+            if hovered {
+                painter.rect_filled(row, egui::CornerRadius::same(10), p.hover());
+            }
+            // 名次：前三名高亮。
+            let num_color = match index {
+                0 => p.accent,
+                1 => Color32::from_rgb(240, 140, 60),
+                2 => Color32::from_rgb(220, 180, 60),
+                _ => p.weak,
+            };
+            painter.text(
+                egui::pos2(row.left() + 4.0, row.center().y),
+                Align2::LEFT_CENTER,
+                format!("{}", index + 1),
+                theme::display(15.0),
+                num_color,
+            );
+            painter.text(
+                egui::pos2(row.left() + 34.0, row.center().y),
+                Align2::LEFT_CENTER,
+                ellipsize(&rank.name, 14),
+                theme::display(14.0),
+                p.text,
+            );
+            painter.text(
+                egui::pos2(row.right() - 4.0, row.center().y),
+                Align2::RIGHT_CENTER,
+                format!("{} 首", rank.num),
+                FontId::proportional(11.0),
+                p.weak,
+            );
+            if response.clicked() {
+                clicked = Some(index);
+            }
+        }
+        if let Some(index) = clicked {
+            let rank = ranks[index].clone();
+            self.open_rank(rank);
+        }
+    }
+
+    /// 搜索结果视图：顶部紧凑搜索栏 + 结果列表。
+    fn search_results(&mut self, ui: &mut egui::Ui) {
+        let p = Palette::for_ui(ui);
+        ui.horizontal(|ui| {
+            theme::page_title(ui, "搜索", "");
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui
+                    .add(
+                        egui::Button::new(RichText::new("返回").size(12.5).color(p.weak))
+                            .frame(false),
+                    )
+                    .on_hover_text("回到搜索首页")
+                    .clicked()
+                {
+                    self.search_submitted = None;
+                    self.search_results.clear();
+                    self.search_total = 0;
+                    self.search_page = 0;
+                    self.search_keyword.clear();
+                    self.search_focus = true;
+                }
+            });
+        });
+        ui.add_space(10.0);
+
+        Frame::new()
+            .fill(p.card)
+            .corner_radius(12)
+            .stroke(Stroke::new(1.0_f32, p.stroke))
+            .inner_margin(egui::Margin::symmetric(14, 8))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let (icon_rect, _) =
+                        ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+                    theme::paint_icon(ui.painter(), icon_rect, Icon::Search, p.weak);
+                    ui.add_space(2.0);
+                    let response = ui.add(
+                        egui::TextEdit::singleline(&mut self.search_keyword)
+                            .frame(false)
+                            .hint_text("输入歌名、歌手或专辑")
+                            .font(FontId::proportional(14.5))
+                            .desired_width(320.0),
+                    );
+                    let enter =
+                        response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    if theme::accent_button(ui, "搜索").clicked() || enter {
+                        self.do_search(true);
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let changed = theme::segmented(
+                            ui,
+                            &mut self.search_source,
+                            &[("wy", "网易云"), ("qq", "QQ音乐"), ("kg", "酷狗")],
+                        );
+                        if changed && !self.search_keyword.trim().is_empty() {
+                            self.do_search(true);
+                        }
+                    });
+                });
+            });
+        ui.add_space(14.0);
 
         if self.search_loading {
-            ui.spinner();
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(RichText::new("搜索中…").size(12.0).color(p.weak));
+            });
+            ui.add_space(6.0);
         }
         if self.search_results.is_empty() {
-            ui.label(
-                RichText::new("输入关键字后按 Enter 搜索")
-                    .color(ui.visuals().weak_text_color()),
-            );
+            if !self.search_loading {
+                empty_hint(ui, "没有找到相关歌曲，换个关键字试试");
+            }
             return;
         }
         ui.label(
             RichText::new(format!(
-                "共 {} 首，已加载 {} 首",
+                "「{}」共 {} 首 · 已加载 {} 首",
+                self.search_submitted.clone().unwrap_or_default(),
                 self.search_total,
                 self.search_results.len()
             ))
             .size(12.0)
-            .color(ui.visuals().weak_text_color()),
+            .color(p.weak),
         );
+        ui.add_space(6.0);
         let songs = self.search_results.clone();
         let favs = Api::favorite_keys(&self.store.favorite_songs);
         let current = self.player.current().map(|m| m.id);
-        if let Some(action) = song_list(ui, &mut self.textures, &songs, current, &favs, true) {
+        let playing = self.is_playing();
+        if let Some(action) =
+            song_list(ui, &mut self.textures, &songs, current, playing, &favs, true)
+        {
             match action {
                 SongAction::Play(i) => self.play_list(songs.clone(), i),
                 SongAction::Favorite(i) => {
@@ -1207,48 +2130,57 @@ impl App {
             }
         }
         if self.search_results.len() < self.search_total as usize {
-            ui.add_space(8.0);
-            if ui.button("加载更多").clicked() {
-                self.do_search(false);
-            }
+            ui.add_space(12.0);
+            ui.vertical_centered(|ui| {
+                if ui
+                    .add(
+                        egui::Button::new(RichText::new("加载更多").size(13.0))
+                            .min_size(egui::vec2(160.0, 34.0)),
+                    )
+                    .clicked()
+                {
+                    self.do_search(false);
+                }
+            });
         }
     }
 
     fn favorites_page(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(6.0);
-        ui.heading("我的收藏");
-        ui.add_space(4.0);
         ui.horizontal(|ui| {
-            if ui
-                .selectable_label(self.fav_tab_songs, "歌曲")
-                .clicked()
-            {
-                self.fav_tab_songs = true;
-            }
-            if ui
-                .selectable_label(!self.fav_tab_songs, "歌单")
-                .clicked()
-            {
-                self.fav_tab_songs = false;
-            }
-            if self.fav_tab_songs && !self.store.favorite_songs.is_empty() {
-                if ui.button("播放全部").clicked() {
-                    let songs = self.store.favorite_songs.clone();
-                    self.play_list(songs, 0);
+            theme::page_title(ui, "我的收藏", "本地收藏的歌曲与歌单");
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if self.fav_tab_songs && !self.store.favorite_songs.is_empty() {
+                    if theme::accent_button(ui, "播放全部").clicked() {
+                        let songs = self.store.favorite_songs.clone();
+                        self.play_list(songs, 0);
+                    }
                 }
-            }
+            });
         });
-        ui.add_space(6.0);
+        ui.add_space(16.0);
+
+        let mut tab = if self.fav_tab_songs {
+            "songs".to_string()
+        } else {
+            "lists".to_string()
+        };
+        if theme::segmented(ui, &mut tab, &[("songs", "歌曲"), ("lists", "歌单")]) {
+            self.fav_tab_songs = tab == "songs";
+        }
+        ui.add_space(12.0);
 
         if self.fav_tab_songs {
             if self.store.favorite_songs.is_empty() {
-                ui.label(RichText::new("还没有收藏歌曲").color(ui.visuals().weak_text_color()));
+                empty_hint(ui, "还没有收藏歌曲");
                 return;
             }
             let songs = self.store.favorite_songs.clone();
             let favs = Api::favorite_keys(&self.store.favorite_songs);
             let current = self.player.current().map(|m| m.id);
-            if let Some(action) = song_list(ui, &mut self.textures, &songs, current, &favs, true) {
+            let playing = self.is_playing();
+            if let Some(action) =
+                song_list(ui, &mut self.textures, &songs, current, playing, &favs, true)
+            {
                 match action {
                     SongAction::Play(i) => self.play_list(songs.clone(), i),
                     SongAction::Favorite(i) => {
@@ -1263,7 +2195,7 @@ impl App {
             }
         } else {
             if self.store.favorite_playlists.is_empty() {
-                ui.label(RichText::new("还没有收藏歌单").color(ui.visuals().weak_text_color()));
+                empty_hint(ui, "还没有收藏歌单");
                 return;
             }
             let playlists = self.store.favorite_playlists.clone();
@@ -1276,89 +2208,242 @@ impl App {
     }
 
     fn cloud_page(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(6.0);
-        ui.heading("云端账号");
-        ui.label(
-            RichText::new("桌面版使用 Cookie 登录，不包含扫码与手机端专属入口")
-                .size(12.0)
-                .color(ui.visuals().weak_text_color()),
+        let p = Palette::for_ui(ui);
+        theme::page_title(
+            ui,
+            "云端账号",
+            "扫码 / 网页 / Cookie 登录，同步我喜欢的音乐与歌单",
         );
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            for (platform, label) in [("wy", "网易云"), ("qq", "QQ音乐"), ("kg", "酷狗")] {
-                if ui
-                    .selectable_label(self.cloud.platform == platform, label)
-                    .clicked()
-                    && self.cloud.platform != platform
-                {
-                    self.select_cloud_platform(platform);
-                }
-            }
-        });
-        ui.add_space(8.0);
+        ui.add_space(16.0);
 
-        let logged_in = self
-            .store
-            .platform(&self.cloud.platform)
-            .logged_in();
+        let mut platform = self.cloud.platform.clone();
+        if theme::segmented(
+            ui,
+            &mut platform,
+            &[("wy", "网易云"), ("qq", "QQ音乐"), ("kg", "酷狗")],
+        ) {
+            self.select_cloud_platform(&platform);
+        }
+        ui.add_space(14.0);
+
+        let logged_in = self.store.platform(&self.cloud.platform).logged_in();
         if !logged_in {
-            Frame::new()
-                .fill(ui.visuals().faint_bg_color)
-                .corner_radius(egui::CornerRadius::same(8))
-                .inner_margin(egui::Margin::same(12))
-                .show(ui, |ui| {
-                    ui.label("粘贴浏览器 Cookie：");
-                    ui.add(
-                        egui::TextEdit::multiline(&mut self.cloud.cookie_input)
-                            .desired_rows(3)
-                            .desired_width(f32::INFINITY),
-                    );
-                    ui.horizontal(|ui| {
-                        if ui.button("登录").clicked() {
-                            self.login_cloud();
-                        }
-                        if self.cloud.loading {
-                            ui.spinner();
-                        }
+            let platform_name = source_label(&self.cloud.platform);
+            let mut method = self.cloud.login_method.key().to_string();
+            let mut new_method = None;
+            theme::card(ui, |ui| {
+                ui.label(
+                    RichText::new(format!("登录{platform_name}"))
+                        .font(theme::display(20.0))
+                        .color(p.text),
+                );
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new("扫码、网页登录或手动粘贴 Cookie，登录信息只保存在本机。")
+                        .size(12.0)
+                        .color(p.weak),
+                );
+                ui.add_space(12.0);
+                if theme::segmented(
+                    ui,
+                    &mut method,
+                    &[("qr", "扫码"), ("web", "网页登录"), ("cookie", "Cookie")],
+                ) {
+                    new_method = Some(match method.as_str() {
+                        "web" => LoginMethod::Web,
+                        "cookie" => LoginMethod::Cookie,
+                        _ => LoginMethod::Qr,
                     });
-                });
+                }
+                ui.add_space(16.0);
+
+                match method.as_str() {
+                    "web" => {
+                        ui.vertical_centered(|ui| {
+                            let open = self
+                                .web_login
+                                .as_ref()
+                                .is_some_and(|s| s.platform == self.cloud.platform);
+                            if open {
+                                ui.label(
+                                    RichText::new("登录窗口已打开，请在弹出的窗口中完成登录")
+                                        .size(13.0)
+                                        .color(p.text),
+                                );
+                                ui.add_space(10.0);
+                                if ui.button("关闭登录窗口").clicked() {
+                                    self.close_web_login();
+                                }
+                            } else {
+                                ui.label(
+                                    RichText::new("在独立窗口中打开平台官网，登录成功后自动抓取 Cookie")
+                                        .size(13.0)
+                                        .color(p.weak),
+                                );
+                                ui.add_space(12.0);
+                                if theme::accent_button(ui, "打开网页登录").clicked() {
+                                    self.start_web_login();
+                                }
+                            }
+                        });
+                    }
+                    "cookie" => {
+                        ui.label(
+                            RichText::new(
+                                "在浏览器登录对应平台后，复制完整 Cookie 粘贴到下方。",
+                            )
+                            .size(12.0)
+                            .color(p.weak),
+                        );
+                        ui.add_space(8.0);
+                        Frame::new()
+                            .fill(p.input)
+                            .corner_radius(10)
+                            .stroke(Stroke::new(1.0_f32, p.stroke))
+                            .inner_margin(egui::Margin::same(8))
+                            .show(ui, |ui| {
+                                ui.add(
+                                    egui::TextEdit::multiline(&mut self.cloud.cookie_input)
+                                        .frame(false)
+                                        .hint_text("粘贴 Cookie…")
+                                        .desired_rows(3)
+                                        .desired_width(f32::INFINITY),
+                                );
+                            });
+                        ui.add_space(10.0);
+                        ui.horizontal(|ui| {
+                            if theme::accent_button(ui, "登录").clicked() {
+                                self.login_cloud();
+                            }
+                            if self.cloud.loading {
+                                ui.spinner();
+                            }
+                        });
+                    }
+                    _ => {
+                        ui.vertical_centered(|ui| {
+                            Frame::new()
+                                .fill(Color32::WHITE)
+                                .corner_radius(14)
+                                .inner_margin(egui::Margin::same(10))
+                                .show(ui, |ui| {
+                                    if let Some(texture) = self.cloud.qr_texture.as_ref() {
+                                        ui.add(egui::Image::new(egui::load::SizedTexture::new(
+                                            texture.id(),
+                                            Vec2::splat(220.0),
+                                        )));
+                                    } else {
+                                        let (rect, _) = ui.allocate_exact_size(
+                                            Vec2::splat(220.0),
+                                            Sense::hover(),
+                                        );
+                                        ui.painter().text(
+                                            rect.center(),
+                                            Align2::CENTER_CENTER,
+                                            "二维码加载中…",
+                                            FontId::proportional(13.0),
+                                            Color32::from_rgb(120, 120, 130),
+                                        );
+                                    }
+                                });
+                            ui.add_space(10.0);
+                            let status = if self.cloud.qr_status.is_empty() {
+                                "正在获取二维码…"
+                            } else {
+                                self.cloud.qr_status.as_str()
+                            };
+                            ui.label(RichText::new(status).size(13.0).color(p.weak));
+                            ui.add_space(6.0);
+                            if self.cloud.qr_busy {
+                                ui.add_space(2.0);
+                                ui.spinner();
+                            } else if ui.button("刷新二维码").clicked() {
+                                self.start_qr_login();
+                            }
+                        });
+                    }
+                }
+            });
+            if let Some(method) = new_method {
+                self.set_login_method(method);
+            }
             return;
         }
 
-        ui.horizontal(|ui| {
-            let nickname = self
-                .cloud
-                .account
-                .as_ref()
-                .map(|a| a.nickname.clone())
-                .unwrap_or_default();
-            ui.label(RichText::new(format!("已登录：{nickname}")).strong());
-            if let Some(account) = self.cloud.account.as_ref() {
-                ui.label(
-                    RichText::new(format!("UID {}", account.user_id))
+        let nickname = self
+            .cloud
+            .account
+            .as_ref()
+            .map(|a| a.nickname.clone())
+            .unwrap_or_default();
+        let uid = self
+            .cloud
+            .account
+            .as_ref()
+            .map(|a| a.user_id)
+            .unwrap_or_default();
+        let avatar = self
+            .cloud
+            .account
+            .as_ref()
+            .map(|a| a.avatar_url.clone())
+            .unwrap_or_default();
+        theme::card(ui, |ui| {
+            ui.horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(56.0), Sense::hover());
+                let texture = self.textures.get(ui.ctx(), &avatar).map(|t| t.id());
+                theme::paint_cover(ui, rect, 28, texture, &p);
+                ui.add_space(4.0);
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new(if nickname.is_empty() {
+                            "已登录".to_string()
+                        } else {
+                            nickname.clone()
+                        })
+                        .font(theme::display(19.0))
+                        .color(p.text),
+                    );
+                    ui.label(
+                        RichText::new(format!(
+                            "UID {uid} · {}",
+                            source_label(&self.cloud.platform)
+                        ))
                         .size(12.0)
-                        .color(ui.visuals().weak_text_color()),
-                );
-            }
-            if ui.button("刷新").clicked() {
-                self.cloud.loaded = false;
-                self.load_cloud_data();
-            }
-            if ui.button("退出登录").clicked() {
-                self.logout_cloud();
-            }
+                        .color(p.weak),
+                    );
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui
+                        .add(egui::Button::new(RichText::new("退出登录").size(12.5)))
+                        .clicked()
+                    {
+                        self.logout_cloud();
+                    }
+                    if ui.button("刷新").clicked() {
+                        self.cloud.loaded = false;
+                        self.load_cloud_data();
+                    }
+                });
+            });
         });
         if self.cloud.loading {
-            ui.spinner();
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(RichText::new("同步云端数据…").size(12.0).color(p.weak));
+            });
+            ui.add_space(6.0);
         }
-        ui.add_space(6.0);
 
         if !self.cloud.daily_songs.is_empty() && self.cloud.platform == "wy" {
-            section_title(ui, "每日推荐");
+            theme::section_title(ui, "每日推荐");
             let songs = self.cloud.daily_songs.clone();
             let favs = Api::favorite_keys(&self.store.favorite_songs);
             let current = self.player.current().map(|m| m.id);
-            if let Some(action) = song_list(ui, &mut self.textures, &songs, current, &favs, true) {
+            let playing = self.is_playing();
+            if let Some(action) =
+                song_list(ui, &mut self.textures, &songs, current, playing, &favs, true)
+            {
                 match action {
                     SongAction::Play(i) => self.play_list(songs.clone(), i),
                     SongAction::Favorite(i) => {
@@ -1374,11 +2459,14 @@ impl App {
         }
 
         if !self.cloud.liked.is_empty() {
-            section_title(ui, "我喜欢的音乐");
+            theme::section_title(ui, "我喜欢的音乐");
             let songs = self.cloud.liked.clone();
             let favs = Api::favorite_keys(&self.store.favorite_songs);
             let current = self.player.current().map(|m| m.id);
-            if let Some(action) = song_list(ui, &mut self.textures, &songs, current, &favs, true) {
+            let playing = self.is_playing();
+            if let Some(action) =
+                song_list(ui, &mut self.textures, &songs, current, playing, &favs, true)
+            {
                 match action {
                     SongAction::Play(i) => self.play_list(songs.clone(), i),
                     SongAction::Favorite(i) => {
@@ -1394,7 +2482,7 @@ impl App {
         }
 
         if !self.cloud.playlists.is_empty() {
-            section_title(ui, "我的歌单");
+            theme::section_title(ui, "我的歌单");
             let playlists = self.cloud.playlists.clone();
             if let Some(index) = playlist_grid(ui, &mut self.textures, &playlists, 6) {
                 self.open_playlist(playlists[index].id);
@@ -1403,7 +2491,7 @@ impl App {
         }
 
         if !self.cloud.daily_lists.is_empty() && self.cloud.platform == "wy" {
-            section_title(ui, "账号推荐歌单");
+            theme::section_title(ui, "账号推荐歌单");
             let playlists = self.cloud.daily_lists.clone();
             if let Some(index) = playlist_grid(ui, &mut self.textures, &playlists, 6) {
                 self.open_playlist(playlists[index].id);
@@ -1412,29 +2500,97 @@ impl App {
     }
 
     fn settings_page(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(6.0);
-        ui.heading("设置");
-        ui.add_space(10.0);
+        let p = Palette::for_ui(ui);
+        theme::page_title(ui, "设置", "曲库、音质、播放音源、外观与本地缓存");
+        ui.add_space(16.0);
+        if !self.lx_loaded {
+            self.load_lx();
+        }
 
         let mut source_changed = false;
-        ui.horizontal(|ui| {
-            ui.label("曲库来源");
-            egui::ComboBox::from_id_salt("catalog_source")
-                .selected_text(source_label(&self.store.catalog_source))
-                .show_ui(ui, |ui| {
-                    for (key, label) in [("wy", "网易云"), ("qq", "QQ音乐"), ("kg", "酷狗")] {
-                        if ui
-                            .selectable_value(
-                                &mut self.store.catalog_source,
-                                key.to_string(),
-                                label,
-                            )
-                            .changed()
-                        {
-                            source_changed = true;
-                        }
-                    }
+        theme::card(ui, |ui| {
+            ui.label(theme::title_rich("播放与外观", 16.0).color(p.text));
+            ui.add_space(12.0);
+
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("曲库来源").size(13.5).color(p.text));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    egui::ComboBox::from_id_salt("catalog_source")
+                        .width(150.0)
+                        .selected_text(source_label(&self.store.catalog_source))
+                        .show_ui(ui, |ui| {
+                            for (key, label) in
+                                [("wy", "网易云"), ("qq", "QQ音乐"), ("kg", "酷狗")]
+                            {
+                                if ui
+                                    .selectable_value(
+                                        &mut self.store.catalog_source,
+                                        key.to_string(),
+                                        label,
+                                    )
+                                    .changed()
+                                {
+                                    source_changed = true;
+                                }
+                            }
+                        });
                 });
+            });
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("播放音质").size(13.5).color(p.text));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    egui::ComboBox::from_id_salt("quality")
+                        .width(150.0)
+                        .selected_text(quality_label(&self.store.quality))
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(
+                                &mut self.store.quality,
+                                "320kmp3".to_string(),
+                                "320k MP3",
+                            );
+                            ui.selectable_value(
+                                &mut self.store.quality,
+                                "2000kflac".to_string(),
+                                "无损 FLAC",
+                            );
+                        });
+                });
+            });
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("外观主题").size(13.5).color(p.text));
+                let mut changed = false;
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    egui::ComboBox::from_id_salt("theme")
+                        .width(150.0)
+                        .selected_text(if self.store.theme == "light" {
+                            "浅色"
+                        } else {
+                            "深色"
+                        })
+                        .show_ui(ui, |ui| {
+                            changed |= ui
+                                .selectable_value(
+                                    &mut self.store.theme,
+                                    "dark".to_string(),
+                                    "深色",
+                                )
+                                .changed();
+                            changed |= ui
+                                .selectable_value(
+                                    &mut self.store.theme,
+                                    "light".to_string(),
+                                    "浅色",
+                                )
+                                .changed();
+                        });
+                });
+                if changed {
+                    self.theme_dirty = true;
+                    self.save_store();
+                }
+            });
         });
         if source_changed {
             self.api = Api::new(&self.store.catalog_source);
@@ -1445,86 +2601,312 @@ impl App {
             self.load_home();
         }
 
-        ui.horizontal(|ui| {
-            ui.label("播放音质");
-            egui::ComboBox::from_id_salt("quality")
-                .selected_text(quality_label(&self.store.quality))
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(
-                        &mut self.store.quality,
-                        "320kmp3".to_string(),
-                        "320k MP3",
-                    );
-                    ui.selectable_value(
-                        &mut self.store.quality,
-                        "2000kflac".to_string(),
-                        "无损 FLAC",
-                    );
-                });
-        });
+        ui.add_space(12.0);
+        theme::card(ui, |ui| {
+            ui.label(theme::title_rich("播放音源", 16.0).color(p.text));
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new("解析顺序：官方音源 → 落雪 LX 脚本 → 第三方音源（仅网易云兜底）")
+                    .size(12.0)
+                    .color(p.weak),
+            );
+            ui.add_space(12.0);
 
-        ui.horizontal(|ui| {
-            ui.label("外观主题");
-            let mut changed = false;
-            egui::ComboBox::from_id_salt("theme")
-                .selected_text(if self.store.theme == "light" {
-                    "浅色"
-                } else {
-                    "深色"
-                })
-                .show_ui(ui, |ui| {
-                    changed |= ui
-                        .selectable_value(&mut self.store.theme, "dark".to_string(), "深色")
-                        .changed();
-                    changed |= ui
-                        .selectable_value(&mut self.store.theme, "light".to_string(), "浅色")
-                        .changed();
+            let mut source_changed = false;
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(RichText::new("官方音源").size(13.5).color(p.text));
+                    ui.label(
+                        RichText::new("网易云 / QQ / 酷狗服务端原生解析")
+                            .size(11.0)
+                            .color(p.weak),
+                    );
                 });
-            if changed {
-                self.theme_dirty = true;
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    source_changed |= theme::toggle(ui, &mut self.store.official_source);
+                });
+            });
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(RichText::new("落雪 LX 脚本").size(13.5).color(p.text));
+                    ui.label(
+                        RichText::new("服务端加载的第三方音源脚本")
+                            .size(11.0)
+                            .color(p.weak),
+                    );
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    source_changed |= theme::toggle(ui, &mut self.store.lx_source);
+                });
+            });
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(RichText::new("第三方音源 ChKSz").size(13.5).color(p.text));
+                    ui.label(
+                        RichText::new(if self.store.has_third_party_key() {
+                            "已配置密钥，官方与 LX 都失败时兜底"
+                        } else {
+                            "未配置密钥，填写后才能启用"
+                        })
+                        .size(11.0)
+                        .color(p.weak),
+                    );
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    source_changed |= theme::toggle(ui, &mut self.store.third_party_source);
+                });
+            });
+            // 开启音源或尚未配置密钥时都显示密钥输入框，避免“无密钥无法开启”死锁。
+            if self.store.third_party_source || !self.store.has_third_party_key() {
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    Frame::new()
+                        .fill(p.input)
+                        .corner_radius(9)
+                        .stroke(Stroke::new(1.0_f32, p.stroke))
+                        .inner_margin(egui::Margin::symmetric(8, 4))
+                        .show(ui, |ui| {
+                            let response = ui.add(
+                                egui::TextEdit::singleline(&mut self.store.third_party_key)
+                                    .frame(false)
+                                    .password(true)
+                                    .hint_text("留空使用内置密钥")
+                                    .desired_width(260.0),
+                            );
+                            if response.changed() {
+                                self.save_store();
+                            }
+                        });
+                    if self.third_party_testing {
+                        ui.spinner();
+                    } else if ui.button("测试连接").clicked() {
+                        self.test_third_party();
+                    }
+                });
+            }
+            if source_changed {
+                if self.store.third_party_source && !self.store.has_third_party_key() {
+                    self.store.third_party_source = false;
+                    self.toast("请先填写 ChKSz 密钥");
+                }
+                if !self.store.official_source
+                    && !self.store.lx_source
+                    && !self.store.third_party_source
+                {
+                    self.store.official_source = true;
+                    self.toast("至少保留一个可用音源");
+                }
                 self.save_store();
             }
+
+            ui.add_space(14.0);
+            ui.separator();
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                ui.label(theme::title_rich("落雪脚本", 14.0).color(p.text));
+                let status = self
+                    .lx_status
+                    .as_ref()
+                    .map(|s| {
+                        format!(
+                            "{} · {} 个脚本 · 超时 {:.0}s",
+                            if s.enabled { "引擎已启用" } else { "引擎未启用" },
+                            s.scripts,
+                            s.timeout_ms as f64 / 1000.0
+                        )
+                    })
+                    .unwrap_or_else(|| "读取中…".to_string());
+                ui.label(RichText::new(status).size(11.5).color(p.weak));
+                ui.label(RichText::new("· 服务端脚本只读").size(11.0).color(p.weak));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if self.lx_loading || self.lx_testing {
+                        ui.spinner();
+                    }
+                    if ui
+                        .small_button("重载引擎")
+                        .on_hover_text("调用服务端 /lx/reload，重新加载全部脚本")
+                        .clicked()
+                    {
+                        self.reload_lx();
+                    }
+                    if ui
+                        .small_button("刷新")
+                        .on_hover_text("只重新读取脚本列表与状态，不重载引擎")
+                        .clicked()
+                    {
+                        self.refresh_lx();
+                    }
+                    if ui
+                        .small_button("测试")
+                        .on_hover_text("用样例歌曲强制只走落雪解析一次，验证能否取到播放地址")
+                        .clicked()
+                    {
+                        self.test_lx();
+                    }
+                    if ui.small_button(if self.lx_import_open {
+                        "收起导入"
+                    } else {
+                        "导入脚本"
+                    })
+                    .clicked()
+                    {
+                        self.lx_import_open = !self.lx_import_open;
+                    }
+                });
+            });
+
+            // 测试结果：通过用绿色，失败用强调色，附在标题下方。
+            if let Some((ok, note)) = self.lx_test_note.clone() {
+                ui.add_space(4.0);
+                let color = if ok {
+                    Color32::from_rgb(64, 168, 112)
+                } else {
+                    p.accent
+                };
+                ui.label(RichText::new(note).size(11.5).color(color));
+            }
+
+            if self.lx_import_open {
+                ui.add_space(8.0);
+                Frame::new()
+                    .fill(p.input)
+                    .corner_radius(10)
+                    .stroke(Stroke::new(1.0_f32, p.stroke))
+                    .inner_margin(egui::Margin::same(10))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("文件名").size(12.0).color(p.weak));
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.lx_import_name)
+                                    .frame(false)
+                                    .hint_text("custom.js")
+                                    .desired_width(180.0),
+                            );
+                        });
+                        ui.add_space(6.0);
+                        ui.add(
+                            egui::TextEdit::multiline(&mut self.lx_import_code)
+                                .frame(false)
+                                .hint_text("粘贴落雪 LX 音源脚本（JS）…")
+                                .desired_rows(6)
+                                .desired_width(f32::INFINITY),
+                        );
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            if theme::accent_button(ui, "导入并热加载").clicked() {
+                                self.import_lx();
+                            }
+                            ui.label(
+                                RichText::new("仅导入可信脚本：脚本会写入服务端外部目录并执行")
+                                    .size(11.0)
+                                    .color(p.weak),
+                            );
+                        });
+                    });
+            }
+
+            if self.lx_scripts.is_empty() {
+                ui.add_space(8.0);
+                ui.label(RichText::new("还没有可用的音源脚本").size(12.0).color(p.weak));
+            } else {
+                ui.add_space(8.0);
+                for script in self.lx_scripts.clone() {
+                    Frame::new()
+                        .fill(p.button)
+                        .corner_radius(10)
+                        .inner_margin(egui::Margin::symmetric(12, 9))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.with_layout(Layout::right_to_left(Align::TOP), |ui| {
+                                    let origin = if script.is_external() {
+                                        "服务器"
+                                    } else {
+                                        "内置"
+                                    };
+                                    ui.label(RichText::new(origin).size(10.5).color(p.weak));
+                                    ui.with_layout(Layout::top_down(Align::LEFT), |ui| {
+                                        ui.set_width(ui.available_width());
+                                        let title = if script.version.trim().is_empty() {
+                                            script.show_name().to_string()
+                                        } else {
+                                            format!("{} {}", script.show_name(), script.version)
+                                        };
+                                        ui.label(RichText::new(title).size(13.0).color(p.text));
+                                        let author = if script.author.trim().is_empty() {
+                                            "未知作者".to_string()
+                                        } else {
+                                            script.author.clone()
+                                        };
+                                        ui.label(RichText::new(author).size(10.5).color(p.weak));
+                                        let platforms = script.platforms();
+                                        if !platforms.is_empty() {
+                                            ui.label(
+                                                RichText::new(platforms)
+                                                    .size(10.5)
+                                                    .color(p.weak),
+                                            );
+                                        }
+                                    });
+                                });
+                            });
+                        });
+                    ui.add_space(6.0);
+                }
+            }
         });
 
-        ui.add_space(14.0);
-        ui.separator();
-        ui.add_space(10.0);
-        ui.label(RichText::new("缓存").strong());
-        ui.label(
-            RichText::new(audio_cache_dir().display().to_string())
-                .size(12.0)
-                .color(ui.visuals().weak_text_color()),
-        );
-        ui.horizontal(|ui| {
-            if ui.button("清理音频缓存").clicked() {
-                let dir = audio_cache_dir();
-                let _ = std::fs::remove_dir_all(&dir);
-                self.toast("音频缓存已清理");
-            }
-            if ui.button("打开缓存目录").clicked() {
-                let dir = audio_cache_dir();
-                let _ = std::fs::create_dir_all(&dir);
-                let _ = std::process::Command::new("explorer").arg(dir).spawn();
-            }
+        ui.add_space(12.0);
+        theme::card(ui, |ui| {
+            ui.label(theme::title_rich("缓存", 16.0).color(p.text));
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new(audio_cache_dir().display().to_string())
+                    .size(12.0)
+                    .color(p.weak),
+            );
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.button("清理音频缓存").clicked() {
+                    let dir = audio_cache_dir();
+                    let _ = std::fs::remove_dir_all(&dir);
+                    self.toast("音频缓存已清理");
+                }
+                if ui.button("打开缓存目录").clicked() {
+                    let dir = audio_cache_dir();
+                    let _ = std::fs::create_dir_all(&dir);
+                    let _ = std::process::Command::new("explorer").arg(dir).spawn();
+                }
+            });
         });
 
-        ui.add_space(14.0);
-        ui.separator();
-        ui.add_space(10.0);
-        ui.label(RichText::new("关于").strong());
-        ui.label("QY MUSIC 桌面版 v0.1.0（Rust + egui）");
-        ui.label(
-            RichText::new(
-                "本版本仅保留桌面端能力：搜索、推荐、排行榜、歌单、播放队列、收藏、歌词与云端 Cookie 登录。",
-            )
-            .size(12.0)
-            .color(ui.visuals().weak_text_color()),
-        );
-        ui.label(
-            RichText::new("不包含手机端专属功能：扫码登录、后台播放服务、系统媒体通知、Shizuku / 超级岛、APK 更新。")
+        ui.add_space(12.0);
+        theme::card(ui, |ui| {
+            ui.label(theme::title_rich("关于", 16.0).color(p.text));
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new("QY MUSIC 桌面版 v0.1.0（Rust + egui）")
+                    .size(13.0)
+                    .color(p.text),
+            );
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(
+                    "桌面端支持搜索、推荐、排行榜、歌单、播放队列、收藏、歌词，以及扫码 / 网页 / Cookie 三种云端登录方式。",
+                )
                 .size(12.0)
-                .color(ui.visuals().weak_text_color()),
-        );
+                .color(p.weak),
+            );
+            ui.label(
+                RichText::new(
+                    "播放音源可选择官方、落雪 LX 脚本与第三方 ChKSz；不包含后台播放服务、系统媒体通知、Shizuku / 超级岛、APK 更新。",
+                )
+                .size(12.0)
+                .color(p.weak),
+            );
+        });
+        ui.add_space(8.0);
     }
 
     fn playlist_page(&mut self, ui: &mut egui::Ui) {
@@ -1538,22 +2920,31 @@ impl App {
         let total = detail.total;
         let loading = detail.loading;
         let page = detail.page;
+        let p = Palette::for_ui(ui);
 
-        ui.add_space(6.0);
-        if ui.button("← 返回").clicked() {
+        if ui
+            .add(egui::Button::new(RichText::new("← 返回").size(12.5)))
+            .clicked()
+        {
             self.page = self.back_page;
             return;
         }
-        ui.add_space(6.0);
+        ui.add_space(10.0);
 
         if let Some(meta) = meta.as_ref() {
             ui.horizontal(|ui| {
-                cover_image(ui, &mut self.textures, meta.cover(), Vec2::splat(150.0), 10);
+                cover_image(ui, &mut self.textures, meta.cover(), Vec2::splat(168.0), 14);
+                ui.add_space(8.0);
                 ui.vertical(|ui| {
-                    ui.label(RichText::new(&meta.name).size(24.0).strong());
+                    ui.label(
+                        RichText::new(ellipsize(&meta.name, 30))
+                            .font(theme::display(30.0))
+                            .color(p.text),
+                    );
+                    ui.add_space(6.0);
                     ui.label(
                         RichText::new(format!(
-                            "{} · {} 首 · 播放 {}",
+                            "{} · {} 首 · {} 次播放",
                             if meta.uname.is_empty() {
                                 "未知作者"
                             } else {
@@ -1562,24 +2953,32 @@ impl App {
                             meta.total,
                             format_count(meta.listencnt)
                         ))
-                        .size(12.0)
-                        .color(ui.visuals().weak_text_color()),
+                        .size(12.5)
+                        .color(p.weak),
                     );
                     if !meta.desc.is_empty() {
+                        ui.add_space(2.0);
                         ui.label(
                             RichText::new(ellipsize(&meta.desc, 110))
                                 .size(12.0)
-                                .color(ui.visuals().weak_text_color()),
+                                .color(p.weak),
                         );
                     }
+                    ui.add_space(12.0);
                     ui.horizontal(|ui| {
-                        if ui.button("播放全部").clicked() && !songs.is_empty() {
+                        if theme::accent_button(ui, "播放全部").clicked() && !songs.is_empty() {
                             let songs = songs.clone();
                             self.play_list(songs, 0);
                         }
                         let favorite = self.store.is_favorite_playlist(meta.id);
                         let label = if favorite { "取消收藏歌单" } else { "收藏歌单" };
-                        if ui.button(label).clicked() {
+                        if ui
+                            .add(
+                                egui::Button::new(RichText::new(label).size(13.0))
+                                    .min_size(egui::vec2(104.0, 32.0)),
+                            )
+                            .clicked()
+                        {
                             self.toggle_favorite_playlist(meta);
                         }
                         if loading {
@@ -1588,15 +2987,14 @@ impl App {
                     });
                 });
             });
-            ui.add_space(10.0);
-            ui.separator();
+            ui.add_space(16.0);
         }
 
         if songs.is_empty() {
             if loading {
                 ui.spinner();
             } else {
-                ui.label(RichText::new("暂无歌曲").color(ui.visuals().weak_text_color()));
+                empty_hint(ui, "暂无歌曲");
             }
             return;
         }
@@ -1606,8 +3004,9 @@ impl App {
             .show(ui, |ui| {
                 let favs = Api::favorite_keys(&self.store.favorite_songs);
                 let current = self.player.current().map(|m| m.id);
+                let playing = self.is_playing();
                 if let Some(action) =
-                    song_list(ui, &mut self.textures, &songs, current, &favs, true)
+                    song_list(ui, &mut self.textures, &songs, current, playing, &favs, true)
                 {
                     match action {
                         SongAction::Play(i) => self.play_list(songs.clone(), i),
@@ -1622,10 +3021,16 @@ impl App {
                     }
                 }
                 if songs.len() < total.max(0) as usize {
-                    ui.add_space(8.0);
+                    ui.add_space(12.0);
                     if loading {
                         ui.spinner();
-                    } else if ui.button("加载更多").clicked() {
+                    } else if ui
+                        .add(
+                            egui::Button::new(RichText::new("加载更多").size(13.0))
+                                .min_size(egui::vec2(160.0, 34.0)),
+                        )
+                        .clicked()
+                    {
                         self.request_playlist_page(detail_id, page + 1, true);
                     }
                 }
@@ -1643,42 +3048,53 @@ impl App {
         let total = detail.total;
         let loading = detail.loading;
         let page = detail.page;
+        let p = Palette::for_ui(ui);
 
-        ui.add_space(6.0);
-        if ui.button("← 返回").clicked() {
+        if ui
+            .add(egui::Button::new(RichText::new("← 返回").size(12.5)))
+            .clicked()
+        {
             self.page = self.back_page;
             return;
         }
-        ui.add_space(6.0);
+        ui.add_space(10.0);
 
         if let Some(meta) = meta.as_ref() {
             ui.horizontal(|ui| {
-                cover_image(ui, &mut self.textures, meta.cover(), Vec2::splat(130.0), 10);
+                cover_image(ui, &mut self.textures, meta.cover(), Vec2::splat(150.0), 14);
+                ui.add_space(8.0);
                 ui.vertical(|ui| {
-                    ui.label(RichText::new(&meta.name).size(24.0).strong());
+                    ui.label(
+                        RichText::new(ellipsize(&meta.name, 28))
+                            .font(theme::display(30.0))
+                            .color(p.text),
+                    );
+                    ui.add_space(6.0);
                     ui.label(
                         RichText::new(format!("{} · {}", meta.leader, meta.publish()))
-                            .size(12.0)
-                            .color(ui.visuals().weak_text_color()),
+                            .size(12.5)
+                            .color(p.weak),
                     );
-                    if ui.button("播放全部").clicked() && !songs.is_empty() {
-                        let songs = songs.clone();
-                        self.play_list(songs, 0);
-                    }
-                    if loading {
-                        ui.spinner();
-                    }
+                    ui.add_space(12.0);
+                    ui.horizontal(|ui| {
+                        if theme::accent_button(ui, "播放全部").clicked() && !songs.is_empty() {
+                            let songs = songs.clone();
+                            self.play_list(songs, 0);
+                        }
+                        if loading {
+                            ui.spinner();
+                        }
+                    });
                 });
             });
-            ui.add_space(10.0);
-            ui.separator();
+            ui.add_space(16.0);
         }
 
         if songs.is_empty() {
             if loading {
                 ui.spinner();
             } else {
-                ui.label(RichText::new("暂无歌曲").color(ui.visuals().weak_text_color()));
+                empty_hint(ui, "暂无歌曲");
             }
             return;
         }
@@ -1688,8 +3104,9 @@ impl App {
             .show(ui, |ui| {
                 let favs = Api::favorite_keys(&self.store.favorite_songs);
                 let current = self.player.current().map(|m| m.id);
+                let playing = self.is_playing();
                 if let Some(action) =
-                    song_list(ui, &mut self.textures, &songs, current, &favs, true)
+                    song_list(ui, &mut self.textures, &songs, current, playing, &favs, true)
                 {
                     match action {
                         SongAction::Play(i) => self.play_list(songs.clone(), i),
@@ -1704,10 +3121,16 @@ impl App {
                     }
                 }
                 if songs.len() < total.max(0) as usize {
-                    ui.add_space(8.0);
+                    ui.add_space(12.0);
                     if loading {
                         ui.spinner();
-                    } else if ui.button("加载更多").clicked() {
+                    } else if ui
+                        .add(
+                            egui::Button::new(RichText::new("加载更多").size(13.0))
+                                .min_size(egui::vec2(160.0, 34.0)),
+                        )
+                        .clicked()
+                    {
                         self.request_rank_page(rank_id, page + 1, true);
                     }
                 }
@@ -1715,17 +3138,14 @@ impl App {
     }
 
     fn player_panel(&mut self, ctx: &egui::Context) {
-        let panel_fill = ctx.style().visuals.panel_fill;
+        let p = Palette::from_ctx(ctx);
         egui::TopBottomPanel::bottom("player")
-            .exact_height(94.0)
+            .exact_height(104.0)
             .frame(
                 Frame::new()
-                    .fill(panel_fill)
-                    .inner_margin(egui::Margin::symmetric(16, 10))
-                    .stroke(Stroke::new(
-                        1.0_f32,
-                        ctx.style().visuals.widgets.noninteractive.bg_stroke.color,
-                    )),
+                    .fill(p.panel)
+                    .inner_margin(egui::Margin::symmetric(18, 12))
+                    .stroke(Stroke::new(1.0_f32, p.stroke)),
             )
             .show(ctx, |ui| {
                 let (position, duration, playing) = {
@@ -1733,160 +3153,283 @@ impl App {
                     (status.position, status.duration, status.playing)
                 };
                 let music = self.player.current().cloned();
+                let has_track = music.is_some();
+                let total_duration = if duration > 0.0 {
+                    duration
+                } else {
+                    music.as_ref().map(|m| m.duration as f64).unwrap_or(0.0)
+                };
+                let shown_pos = self.player.seek_preview.unwrap_or(position);
+
                 ui.horizontal_centered(|ui| {
-                    if let Some(music) = music.as_ref() {
-                        cover_image(
-                            ui,
-                            &mut self.textures,
-                            music.cover(),
-                            Vec2::splat(58.0),
-                            8,
-                        );
-                        ui.add_space(8.0);
-                        ui.vertical(|ui| {
-                            ui.set_width(190.0);
-                            ui.label(RichText::new(ellipsize(music.title(), 18)).size(14.0).strong());
-                            ui.label(
-                                RichText::new(ellipsize(&music.artist, 22))
-                                    .size(12.0)
-                                    .color(ui.visuals().weak_text_color()),
-                            );
-                        });
-                    } else {
-                        ui.allocate_space(egui::vec2(58.0, 58.0));
-                        ui.add_space(8.0);
-                        ui.vertical(|ui| {
-                            ui.set_width(190.0);
-                            ui.label(RichText::new("未在播放").size(14.0).strong());
-                            ui.label(
-                                RichText::new("从歌单或搜索中选择歌曲")
-                                    .size(12.0)
-                                    .color(ui.visuals().weak_text_color()),
-                            );
-                        });
-                    }
-
-                    ui.add_space(10.0);
-                    let prev = ui.add_sized([62.0, 30.0], egui::Button::new("上一首"));
-                    let play = ui.add_sized(
-                        [66.0, 30.0],
-                        egui::Button::new(if playing { "暂停" } else { "播放" }),
+                    // ---- 左侧：封面与歌曲信息
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(252.0, 64.0),
+                        Layout::left_to_right(Align::Center),
+                        |ui| {
+                            let cover = music.as_ref().map(|m| m.cover()).unwrap_or_default();
+                            let (rect, _) =
+                                ui.allocate_exact_size(Vec2::splat(60.0), Sense::hover());
+                            let texture = self.textures.get(ui.ctx(), &cover).map(|t| t.id());
+                            theme::paint_cover(ui, rect, 12, texture, &p);
+                            ui.add_space(10.0);
+                            ui.vertical(|ui| {
+                                ui.set_width(128.0);
+                                if let Some(music) = music.as_ref() {
+                                    ui.label(
+                                        RichText::new(ellipsize(music.title(), 14))
+                                            .size(14.5)
+                                            .strong()
+                                            .color(p.text),
+                                    );
+                                    ui.add_space(2.0);
+                                    ui.label(
+                                        RichText::new(ellipsize(&music.artist, 18))
+                                            .size(11.5)
+                                            .color(p.weak),
+                                    );
+                                } else {
+                                    ui.label(
+                                        RichText::new("未在播放")
+                                            .size(14.5)
+                                            .strong()
+                                            .color(p.text),
+                                    );
+                                    ui.add_space(2.0);
+                                    ui.label(
+                                        RichText::new("从歌单或搜索中选择歌曲")
+                                            .size(11.5)
+                                            .color(p.weak),
+                                    );
+                                }
+                            });
+                            if let Some(music) = music.as_ref() {
+                                let favorite = self.store.is_favorite(music);
+                                if theme::icon_button(ui, Icon::Heart, 30.0, favorite)
+                                    .on_hover_text(if favorite { "取消收藏" } else { "收藏" })
+                                    .clicked()
+                                {
+                                    self.toggle_favorite(music);
+                                }
+                            }
+                        },
                     );
-                    let next = ui.add_sized([62.0, 30.0], egui::Button::new("下一首"));
-                    if prev.clicked() {
-                        self.prev_track();
-                    }
-                    if play.clicked() {
-                        self.toggle_play();
-                    }
-                    if next.clicked() {
-                        self.next_track();
-                    }
 
-                    ui.add_space(10.0);
-                    let total_duration = if duration > 0.0 {
-                        duration
-                    } else {
-                        music.as_ref().map(|m| m.duration as f64).unwrap_or(0.0)
-                    };
-                    ui.label(
-                        RichText::new(fmt_time(if let Some(preview) = self.player.seek_preview {
-                            preview
-                        } else {
-                            position
-                        }))
-                        .size(12.0)
-                        .monospace(),
+                    // ---- 中间：播放控制与进度
+                    ui.add_space(12.0);
+                    let center_w = (ui.available_width() - 206.0).max(240.0);
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(center_w, 80.0),
+                        Layout::top_down(Align::Center),
+                        |ui| {
+                            let controls_w = 36.0 + 14.0 + 46.0 + 14.0 + 36.0;
+                            ui.horizontal(|ui| {
+                                ui.add_space(((center_w - controls_w) * 0.5).max(0.0));
+                                ui.spacing_mut().item_spacing.x = 14.0;
+                                if theme::icon_button(ui, Icon::Prev, 36.0, false).clicked() {
+                                    self.prev_track();
+                                }
+                                let can_play =
+                                    has_track || !self.player.queue.is_empty();
+                                if theme::play_button(ui, playing, can_play).clicked() {
+                                    if self.player.index.is_none()
+                                        && !self.player.queue.is_empty()
+                                    {
+                                        self.play_at(0);
+                                    } else {
+                                        self.toggle_play();
+                                    }
+                                }
+                                if theme::icon_button(ui, Icon::Next, 36.0, false).clicked() {
+                                    self.next_track();
+                                }
+                            });
+                            ui.add_space(3.0);
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 8.0;
+                                let bar_w = (center_w - 160.0).clamp(140.0, 560.0);
+                                ui.add_space(((center_w - (bar_w + 80.0)) * 0.5).max(0.0));
+                                ui.label(
+                                    RichText::new(fmt_time(shown_pos))
+                                        .size(11.0)
+                                        .monospace()
+                                        .color(p.weak),
+                                );
+                                let fraction = if total_duration > 0.0 {
+                                    shown_pos / total_duration
+                                } else {
+                                    0.0
+                                };
+                                let bar = theme::progress_bar(ui, bar_w, fraction);
+                                if let Some(f) = bar.value {
+                                    self.player.seek_preview =
+                                        Some(f * total_duration.max(0.0));
+                                }
+                                if bar.response.drag_stopped() || bar.response.clicked() {
+                                    let target = self
+                                        .player
+                                        .seek_preview
+                                        .take()
+                                        .unwrap_or(shown_pos);
+                                    self.seek_to(target);
+                                }
+                                ui.label(
+                                    RichText::new(fmt_time(total_duration))
+                                        .size(11.0)
+                                        .monospace()
+                                        .color(p.weak),
+                                );
+                                if self.player.loading {
+                                    ui.spinner();
+                                }
+                            });
+                        },
                     );
-                    let slider_width = (ui.available_width() - 300.0).clamp(120.0, 380.0);
-                    let mut value = self.player.seek_preview.unwrap_or(position);
-                    let progress = ui.add_sized(
-                        [slider_width, 18.0],
-                        egui::Slider::new(&mut value, 0.0..=total_duration.max(0.1))
-                            .show_value(false),
-                    );
-                    if progress.dragged() {
-                        self.player.seek_preview = Some(value);
-                    }
-                    if progress.drag_stopped() || progress.clicked() {
-                        let target = self.player.seek_preview.take().unwrap_or(value);
-                        self.seek_to(target);
-                    }
-                    ui.label(RichText::new(fmt_time(total_duration)).size(12.0).monospace());
 
-                    ui.add_space(8.0);
-                    ui.label(RichText::new("音量").size(12.0));
-                    let mut volume = self.player.volume;
-                    let volume_resp = ui.add_sized(
-                        [86.0, 18.0],
-                        egui::Slider::new(&mut volume, 0.0..=1.0).show_value(false),
-                    );
-                    if volume_resp.changed() {
-                        self.player.volume = volume;
-                        let _ = self.player.audio_tx.send(AudioCmd::SetVolume(volume));
-                    }
-                    if volume_resp.drag_stopped() || volume_resp.clicked() {
-                        self.store.volume = self.player.volume;
-                        self.save_store();
-                    }
-
-                    ui.add_space(6.0);
-                    let queue_label = if self.queue_open { "收起队列" } else { "队列" };
-                    if ui.button(queue_label).clicked() {
-                        self.queue_open = !self.queue_open;
-                    }
-                    let lyric_label = if self.lyrics_open { "收起歌词" } else { "歌词" };
-                    if ui.button(lyric_label).clicked() {
-                        self.lyrics_open = !self.lyrics_open;
-                    }
-                    if let Some(music) = music.as_ref() {
-                        let favorite = self.store.is_favorite(music);
-                        let label = if favorite { "已收藏" } else { "收藏" };
-                        if ui.button(label).clicked() {
-                            self.toggle_favorite(music);
+                    // ---- 右侧：队列 / 歌词 / 音量
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        if theme::icon_button(ui, Icon::Queue, 34.0, self.queue_open)
+                            .on_hover_text("播放队列")
+                            .clicked()
+                        {
+                            self.queue_open = !self.queue_open;
+                            if self.queue_open {
+                                self.lyrics_open = false;
+                            }
                         }
-                    }
-                    if self.player.loading {
-                        ui.spinner();
-                    }
+                        if theme::icon_button(ui, Icon::Lyrics, 34.0, self.lyrics_open)
+                            .on_hover_text("歌词")
+                            .clicked()
+                        {
+                            self.lyrics_open = !self.lyrics_open;
+                            if self.lyrics_open {
+                                self.queue_open = false;
+                            }
+                        }
+                        ui.add_space(4.0);
+                        let bar = theme::progress_bar(ui, 84.0, self.player.volume as f64);
+                        if let Some(v) = bar.value {
+                            self.player.volume = v as f32;
+                            let _ = self
+                                .player
+                                .audio_tx
+                                .send(AudioCmd::SetVolume(self.player.volume));
+                        }
+                        if bar.response.drag_stopped() || bar.response.clicked() {
+                            self.store.volume = self.player.volume;
+                            self.save_store();
+                        }
+                        let (rect, _) =
+                            ui.allocate_exact_size(Vec2::splat(22.0), Sense::hover());
+                        theme::paint_icon(ui.painter(), rect, Icon::Volume, p.weak);
+                    });
                 });
             });
     }
 
     fn queue_panel(&mut self, ctx: &egui::Context) {
+        let p = Palette::from_ctx(ctx);
         egui::SidePanel::right("queue")
             .default_width(320.0)
-            .resizable(true)
+            .frame(
+                Frame::new()
+                    .fill(p.panel)
+                    .inner_margin(egui::Margin::symmetric(14, 16)),
+            )
             .show(ctx, |ui| {
-                ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    ui.heading("播放队列");
-                    if ui.button("清空").clicked() {
-                        self.player.queue.clear();
-                        self.player.index = None;
-                        let _ = self.player.audio_tx.send(AudioCmd::Stop);
-                    }
+                    ui.label(theme::title_rich("播放队列", 19.0).color(p.text));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui
+                            .add(egui::Button::new(RichText::new("清空").size(12.0)))
+                            .clicked()
+                        {
+                            self.player.queue.clear();
+                            self.player.index = None;
+                            let _ = self.player.audio_tx.send(AudioCmd::Stop);
+                        }
+                    });
                 });
-                ui.separator();
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(format!("{} 首歌曲", self.player.queue.len()))
+                        .size(11.0)
+                        .color(p.weak),
+                );
+                ui.add_space(8.0);
+
                 let songs = self.player.queue.clone();
                 let current = self.player.index;
+                let playing = self.is_playing();
+                let time = ui.ctx().input(|i| i.time) as f32;
                 let mut jump = None;
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         for (index, song) in songs.iter().enumerate() {
-                            let label = format!(
-                                "{}. {} - {}",
-                                index + 1,
-                                song.title(),
-                                song.artist
+                            let (rect, response) = ui.allocate_exact_size(
+                                egui::vec2(ui.available_width(), 54.0),
+                                Sense::click(),
                             );
-                            if ui
-                                .selectable_label(current == Some(index), label)
-                                .clicked()
-                            {
+                            let is_current = current == Some(index);
+                            let painter = ui.painter().clone();
+                            if is_current {
+                                painter.rect_filled(
+                                    rect,
+                                    egui::CornerRadius::same(10),
+                                    p.accent_soft,
+                                );
+                            } else if response.hovered() {
+                                painter.rect_filled(
+                                    rect,
+                                    egui::CornerRadius::same(10),
+                                    p.hover(),
+                                );
+                            }
+                            let mark = Rect::from_center_size(
+                                egui::pos2(rect.left() + 20.0, rect.center().y),
+                                Vec2::splat(16.0),
+                            );
+                            if is_current {
+                                paint_eq(&painter, mark, p.accent, time, playing);
+                            } else {
+                                painter.text(
+                                    mark.center(),
+                                    Align2::CENTER_CENTER,
+                                    format!("{}", index + 1),
+                                    FontId::monospace(11.0),
+                                    p.weak,
+                                );
+                            }
+                            let text_x = rect.left() + 40.0;
+                            let title_chars = ((rect.width() - 120.0) / 13.0).max(8.0) as usize;
+                            let color = if is_current { p.accent } else { p.text };
+                            painter.text(
+                                egui::pos2(text_x, rect.center().y - 9.0),
+                                Align2::LEFT_CENTER,
+                                ellipsize(song.title(), title_chars),
+                                FontId::proportional(13.5),
+                                color,
+                            );
+                            painter.text(
+                                egui::pos2(text_x, rect.center().y + 10.0),
+                                Align2::LEFT_CENTER,
+                                ellipsize(&song.artist, title_chars + 4),
+                                FontId::proportional(11.0),
+                                p.weak,
+                            );
+                            painter.text(
+                                egui::pos2(rect.right() - 10.0, rect.center().y),
+                                Align2::RIGHT_CENTER,
+                                fmt_time(song.duration as f64),
+                                FontId::monospace(10.5),
+                                p.weak,
+                            );
+                            if response.clicked() {
                                 jump = Some(index);
                             }
+                            ui.add_space(2.0);
                         }
                     });
                 if let Some(index) = jump {
@@ -1896,18 +3439,51 @@ impl App {
     }
 
     fn lyrics_panel(&mut self, ctx: &egui::Context) {
+        let p = Palette::from_ctx(ctx);
         egui::SidePanel::right("lyrics")
             .default_width(360.0)
-            .resizable(true)
+            .frame(
+                Frame::new()
+                    .fill(p.panel)
+                    .inner_margin(egui::Margin::symmetric(18, 16)),
+            )
             .show(ctx, |ui| {
-                ui.add_space(8.0);
-                ui.heading("歌词");
-                ui.separator();
-                if self.lyric_lines.is_empty() {
+                ui.horizontal(|ui| {
+                    ui.label(theme::title_rich("歌词", 19.0).color(p.text));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if theme::icon_button(ui, Icon::Close, 28.0, false).clicked() {
+                            self.lyrics_open = false;
+                        }
+                    });
+                });
+                ui.add_space(2.0);
+                if let Some(music) = self.player.current() {
                     ui.label(
-                        RichText::new("暂无歌词")
-                            .color(ui.visuals().weak_text_color()),
+                        RichText::new(format!(
+                            "{} · {}",
+                            ellipsize(music.title(), 16),
+                            ellipsize(&music.artist, 14)
+                        ))
+                        .size(11.0)
+                        .color(p.weak),
                     );
+                }
+                ui.add_space(10.0);
+                if self.lyric_lines.is_empty() {
+                    ui.vertical_centered(|ui| {
+                        ui.add_space(60.0);
+                        theme::paint_icon(
+                            ui.painter(),
+                            Rect::from_center_size(
+                                egui::pos2(ui.max_rect().center().x, ui.cursor().top() + 16.0),
+                                Vec2::splat(30.0),
+                            ),
+                            Icon::Lyrics,
+                            p.weak,
+                        );
+                        ui.add_space(36.0);
+                        ui.label(RichText::new("暂无歌词").size(13.0).color(p.weak));
+                    });
                     return;
                 }
                 let position = self
@@ -1928,20 +3504,26 @@ impl App {
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
+                        ui.add_space(20.0);
                         for index in 0..lines {
                             let line = &self.lyric_lines[index];
                             let is_current = index == current;
                             let text = RichText::new(line.text.clone()).size(if is_current {
                                 17.0
                             } else {
-                                14.0
+                                13.5
                             });
                             let text = if is_current {
-                                text.color(ACCENT).strong()
+                                text.color(p.accent).strong()
                             } else {
-                                text.color(ui.visuals().weak_text_color())
+                                text.color(p.weak)
                             };
-                            let response = ui.add(egui::Label::new(text).sense(Sense::click()));
+                            let mut response = None;
+                            ui.vertical_centered(|ui| {
+                                let r = ui.add(egui::Label::new(text).sense(Sense::click()));
+                                response = Some(r);
+                            });
+                            let response = response.unwrap();
                             if is_current
                                 && self.lyric_scroll_line != Some(current)
                                 && !scrolled
@@ -1952,7 +3534,9 @@ impl App {
                             if response.clicked() {
                                 clicked_at = Some(line.t);
                             }
+                            ui.add_space(9.0);
                         }
+                        ui.add_space(40.0);
                     });
                 if scrolled {
                     self.lyric_scroll_line = Some(current);
@@ -1967,28 +3551,52 @@ impl App {
         let Some((text, at)) = self.toast.clone() else {
             return;
         };
-        if at.elapsed() > Duration::from_secs(3) {
+        let elapsed = at.elapsed();
+        if elapsed > Duration::from_secs(3) {
             self.toast = None;
             return;
         }
+        let alpha = ((3000.0 - elapsed.as_millis() as f32) / 400.0).clamp(0.0, 1.0);
         egui::Area::new(egui::Id::new("toast"))
-            .anchor(Align2::CENTER_BOTTOM, egui::vec2(0.0, -110.0))
+            .anchor(Align2::CENTER_BOTTOM, egui::vec2(0.0, -128.0))
             .order(egui::Order::Foreground)
+            .interactable(false)
             .show(ctx, |ui| {
                 Frame::new()
-                    .fill(Color32::from_black_alpha(225))
-                    .corner_radius(egui::CornerRadius::same(8))
-                    .inner_margin(egui::Margin::symmetric(18, 10))
+                    .fill(Color32::from_black_alpha((232.0 * alpha) as u8))
+                    .corner_radius(egui::CornerRadius::same(12))
+                    .inner_margin(egui::Margin::symmetric(18, 11))
+                    .shadow(egui::Shadow {
+                        offset: [0, 6],
+                        blur: 20,
+                        spread: 0,
+                        color: Color32::from_black_alpha((80.0 * alpha) as u8),
+                    })
                     .show(ui, |ui| {
-                        ui.label(RichText::new(text).color(Color32::WHITE).size(13.0));
+                        ui.horizontal(|ui| {
+                            let (dot, _) =
+                                ui.allocate_exact_size(Vec2::splat(6.0), Sense::hover());
+                            ui.painter().circle_filled(
+                                dot.center(),
+                                3.0,
+                                ACCENT.gamma_multiply(alpha),
+                            );
+                            ui.label(
+                                RichText::new(text)
+                                    .color(Color32::from_white_alpha((255.0 * alpha) as u8))
+                                    .size(13.0),
+                            );
+                        });
                     });
             });
+        ctx.request_repaint_after(Duration::from_millis(120));
     }
 }
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.apply_theme(ctx);
+        self.poll_web_login();
 
         while let Ok(msg) = self.rx.try_recv() {
             self.handle_msg(ctx, msg);
@@ -2010,6 +3618,8 @@ impl eframe::App for App {
 
         // 先铺满全宽的底部播放器，再放右侧队列/歌词面板，
         // 避免面板挤压底栏导致「队列 / 歌词 / 收藏」按钮被裁掉。
+        // 自绘标题栏必须最先画，占据最上方一条，其余面板都在它下面。
+        self.title_bar(ctx);
         self.nav_panel(ctx);
         self.player_panel(ctx);
         if self.queue_open {
@@ -2025,36 +3635,182 @@ impl eframe::App for App {
     }
 }
 
-// ---------------------------------------------------------------------- 辅助函数
+impl App {
+    /// 自绘标题栏：左侧 Logo + 标题（可拖动 / 双击最大化），右侧最小化 / 最大化 / 关闭。
+    fn title_bar(&mut self, ctx: &egui::Context) {
+        let p = Palette::from_ctx(ctx);
+        let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+        let mut cmd: Option<egui::ViewportCommand> = None;
 
-fn setup_fonts(ctx: &egui::Context) {
-    let mut fonts = egui::FontDefinitions::default();
-    // Windows 自带黑体，避免中文显示为方块
-    for path in [
-        "C:\\Windows\\Fonts\\simhei.ttf",
-        "C:\\Windows\\Fonts\\msyh.ttc",
-    ] {
-        if let Ok(bytes) = std::fs::read(path) {
-            fonts.font_data.insert(
-                "cjk".to_string(),
-                Arc::new(egui::FontData::from_owned(bytes)),
-            );
-            if let Some(family) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
-                family.insert(0, "cjk".to_string());
-            }
-            if let Some(family) = fonts.families.get_mut(&egui::FontFamily::Monospace) {
-                family.push("cjk".to_string());
-            }
-            break;
+        egui::TopBottomPanel::top("title_bar")
+            .exact_height(40.0)
+            .resizable(false)
+            .frame(
+                Frame::new()
+                    .fill(p.panel)
+                    .inner_margin(egui::Margin::symmetric(12, 0)),
+            )
+            .show(ctx, |ui| {
+                let full = ui.available_rect_before_wrap();
+                // Logo、标题和右侧窗口按钮必须放进同一行水平布局。
+                // 若直接写在默认的竖向布局里，内容会堆成多行、总高超过 40px，
+                // 面板只按 40px 绘制/裁剪，剩余内容溢出到面板下方：
+                // 于是窗口按钮被裁掉不可见，并留下一条黑色未绘制区域。
+                ui.horizontal_centered(|ui| {
+                    let (logo, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+                    ui.painter()
+                        .rect_filled(logo, egui::CornerRadius::same(6), p.accent);
+                    theme::paint_icon(
+                        ui.painter(),
+                        Rect::from_center_size(logo.center(), Vec2::splat(12.0)),
+                        Icon::Lyrics,
+                        Color32::WHITE,
+                    );
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("QY MUSIC").font(theme::display(13.0)).color(p.text));
+
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if theme::title_bar_button(ui, Icon::Close, true).clicked() {
+                            cmd = Some(egui::ViewportCommand::Close);
+                        }
+                        if theme::title_bar_button(
+                            ui,
+                            if maximized { Icon::Restore } else { Icon::Maximize },
+                            false,
+                        )
+                        .clicked()
+                        {
+                            cmd = Some(egui::ViewportCommand::Maximized(!maximized));
+                        }
+                        if theme::title_bar_button(ui, Icon::Minimize, false).clicked() {
+                            cmd = Some(egui::ViewportCommand::Minimized(true));
+                        }
+                        ui.add_space(4.0);
+                    });
+                });
+
+                // 整条标题栏（按钮以外）都可以拖动窗口：
+                // 用整条面板的矩形减去右侧按钮区，盖一层透明的可交互区域。
+                // `full` 已经是扣掉内边距后的内容区，右侧依次是：
+                // [关闭][最大化][最小化][4px 间距]，总共 3×46 + 4。
+                let buttons_width = 3.0 * 46.0 + 4.0;
+                let drag_rect = Rect::from_min_max(
+                    full.left_top(),
+                    egui::pos2(full.right() - buttons_width, full.bottom()),
+                );
+                let drag =
+                    ui.interact(drag_rect, ui.id().with("title_drag"), Sense::click_and_drag());
+                if drag.double_clicked() {
+                    cmd = Some(egui::ViewportCommand::Maximized(!maximized));
+                } else if drag.drag_started() {
+                    // 交给系统做标题栏拖动：Windows 上 Aero Snap（拖到边缘分屏）同样有效。
+                    // 必须用 StartDrag 而不是自己记 OuterPosition：winit 在 Windows 上
+                    // 保留了 WS_CAPTION/WS_SIZEBOX 等样式并用 WM_NCCALCSIZE 吃掉非客户区，
+                    // 所以 Aero Snap、Win+方向键、边缘拉伸缩放、Alt+F4 都还能正常工作。
+                    cmd = Some(egui::ViewportCommand::StartDrag);
+                }
+            });
+
+        // 关闭前先把设置落盘（无论是我自己的关闭按钮还是 Alt+F4 / 任务栏关闭）。
+        // 注意：这里不能再发 Close，否则 close_requested → CancelClose → Close 会死循环。
+        let closing = matches!(cmd, Some(egui::ViewportCommand::Close))
+            || ctx.input(|i| i.viewport().close_requested());
+        if closing {
+            self.save_store();
+        }
+
+        if let Some(cmd) = cmd {
+            ctx.send_viewport_cmd(cmd);
         }
     }
-    ctx.set_fonts(fonts);
 }
 
-fn section_title(ui: &mut egui::Ui, title: &str) {
-    ui.add_space(16.0);
-    ui.label(RichText::new(title).size(18.0).strong());
-    ui.add_space(6.0);
+// ---------------------------------------------------------------------- 辅助函数
+
+fn hero_banner(ui: &mut egui::Ui, p: &Palette) {
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 150.0), Sense::hover());
+    let painter = ui.painter();
+    painter.rect_filled(rect, egui::CornerRadius::same(18), p.accent);
+    painter.circle_filled(
+        egui::pos2(rect.right() - 100.0, rect.center().y),
+        58.0,
+        Color32::from_white_alpha(14),
+    );
+    theme::paint_icon(
+        painter,
+        Rect::from_center_size(
+            egui::pos2(rect.right() - 112.0, rect.center().y + 2.0),
+            Vec2::splat(112.0),
+        ),
+        Icon::Lyrics,
+        Color32::from_white_alpha(38),
+    );
+    painter.text(
+        egui::pos2(rect.left() + 32.0, rect.top() + 34.0),
+        Align2::LEFT_TOP,
+        "发现好音乐",
+        theme::display(31.0),
+        Color32::WHITE,
+    );
+    painter.text(
+        egui::pos2(rect.left() + 34.0, rect.top() + 86.0),
+        Align2::LEFT_TOP,
+        "推荐歌单 · 排行榜 · 跨平台搜索",
+        FontId::proportional(13.0),
+        Color32::from_white_alpha(225),
+    );
+}
+
+fn decode_base64_image(raw: &str) -> Option<egui::ColorImage> {
+    use base64::Engine as _;
+    let raw = raw.trim();
+    let payload = raw
+        .split_once(',')
+        .map(|(_, payload)| payload)
+        .unwrap_or(raw);
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(payload)
+        .or_else(|_| base64::engine::general_purpose::STANDARD_NO_PAD.decode(payload))
+        .ok()?;
+    let image = image::load_from_memory(&bytes).ok()?;
+    let image = image.thumbnail(600, 600).to_rgba8();
+    let (width, height) = image.dimensions();
+    Some(egui::ColorImage::from_rgba_unmultiplied(
+        [width as usize, height as usize],
+        image.as_raw(),
+    ))
+}
+
+fn empty_hint(ui: &mut egui::Ui, text: &str) {
+    let p = Palette::for_ui(ui);
+    ui.add_space(26.0);
+    ui.vertical_centered(|ui| {
+        ui.label(RichText::new(text).size(13.0).color(p.weak));
+    });
+    ui.add_space(26.0);
+}
+
+fn paint_eq(painter: &egui::Painter, rect: Rect, color: Color32, time: f32, playing: bool) {
+    let bar_w = (rect.width() * 0.17).max(2.0);
+    for i in 0..3 {
+        let phase = time * (3.0 + i as f32 * 1.4) + i as f32 * 1.9;
+        let level = if playing {
+            0.35 + 0.65 * (0.5 + 0.5 * phase.sin())
+        } else {
+            0.32
+        };
+        let height = (rect.height() * level).max(3.0);
+        let x = rect.left() + i as f32 * rect.width() * 0.32;
+        painter.rect_filled(
+            Rect::from_center_size(
+                egui::pos2(x + bar_w * 0.5, rect.center().y),
+                egui::vec2(bar_w, height),
+            ),
+            egui::CornerRadius::same(1),
+            color,
+        );
+    }
 }
 
 fn source_label(source: &str) -> &'static str {
@@ -2120,10 +3876,6 @@ fn audio_cache_path(music: &Music, info: &PlayInfo) -> PathBuf {
     ))
 }
 
-fn cover_placeholder_fill(ui: &egui::Ui) -> Color32 {
-    ui.visuals().extreme_bg_color
-}
-
 fn cover_image(
     ui: &mut egui::Ui,
     textures: &mut TextureCache,
@@ -2132,25 +3884,9 @@ fn cover_image(
     corner: u8,
 ) {
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    let rounding = egui::CornerRadius::same(corner);
-    let painter = ui.painter();
-    painter.rect_filled(rect, rounding, cover_placeholder_fill(ui));
-    if let Some(texture) = textures.get(ui.ctx(), url) {
-        painter.image(
-            texture.id(),
-            rect,
-            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-            Color32::WHITE,
-        );
-    } else {
-        painter.text(
-            rect.center(),
-            Align2::CENTER_CENTER,
-            "QY",
-            FontId::proportional(13.0),
-            ui.visuals().weak_text_color(),
-        );
-    }
+    let p = Palette::for_ui(ui);
+    let texture = textures.get(ui.ctx(), url).map(|t| t.id());
+    theme::paint_cover(ui, rect, corner, texture, &p);
 }
 
 fn playlist_grid(
@@ -2162,12 +3898,13 @@ fn playlist_grid(
     if playlists.is_empty() {
         return None;
     }
-    let spacing = 14.0;
+    let spacing = 16.0;
     let available = ui.available_width();
-    let target = 168.0;
+    let target = 178.0;
     let cols = (((available + spacing) / (target + spacing)).floor() as usize)
         .clamp(2, max_cols.max(2));
-    let card_width = ((available - spacing * (cols - 1) as f32) / cols as f32).max(90.0);
+    let card_width = ((available - spacing * (cols - 1) as f32) / cols as f32)
+        .clamp(90.0, 208.0);
     let mut clicked = None;
     for row_start in (0..playlists.len()).step_by(cols) {
         ui.horizontal(|ui| {
@@ -2189,41 +3926,51 @@ fn playlist_card(
     playlist: &PlayList,
     width: f32,
 ) -> bool {
-    let cover_size = width;
-    let height = cover_size + 50.0;
-    let (rect, response) =
-        ui.allocate_exact_size(egui::vec2(width, height), Sense::click());
-    let cover_rect =
-        egui::Rect::from_min_size(rect.min, egui::vec2(cover_size, cover_size));
-    let rounding = egui::CornerRadius::same(8);
-    let painter = ui.painter();
-    painter.rect_filled(cover_rect, rounding, cover_placeholder_fill(ui));
-    if let Some(texture) = textures.get(ui.ctx(), playlist.cover()) {
-        painter.image(
-            texture.id(),
-            cover_rect,
-            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+    let p = Palette::for_ui(ui);
+    let padding = 8.0;
+    let cover_size = width - padding * 2.0;
+    let height = cover_size + 64.0;
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), Sense::click());
+    let painter = ui.painter().clone();
+    let hovered = response.hovered();
+    painter.rect_filled(
+        rect,
+        egui::CornerRadius::same(12),
+        if hovered { p.card_hover } else { p.card },
+    );
+    painter.rect_stroke(
+        rect,
+        egui::CornerRadius::same(12),
+        Stroke::new(1.0_f32, if hovered { p.stroke_strong } else { p.stroke }),
+        egui::StrokeKind::Inside,
+    );
+
+    let cover_rect = Rect::from_min_size(
+        rect.min + egui::vec2(padding, padding),
+        egui::vec2(cover_size, cover_size),
+    );
+    let texture = textures.get(ui.ctx(), playlist.cover()).map(|t| t.id());
+    theme::paint_cover(ui, cover_rect, 9, texture, &p);
+
+    if hovered {
+        painter.rect_filled(cover_rect, egui::CornerRadius::same(9), Color32::from_black_alpha(45));
+        painter.circle_filled(cover_rect.center(), 22.0, p.accent);
+        theme::paint_icon(
+            &painter,
+            Rect::from_center_size(cover_rect.center(), Vec2::splat(22.0)),
+            Icon::Play,
             Color32::WHITE,
         );
-    } else {
-        painter.text(
-            cover_rect.center(),
-            Align2::CENTER_CENTER,
-            "QY",
-            FontId::proportional(16.0),
-            ui.visuals().weak_text_color(),
-        );
     }
-    if response.hovered() {
-        painter.rect_filled(cover_rect, rounding, Color32::from_black_alpha(55));
-    }
-    let max_chars = (width / 14.0).max(6.0) as usize;
+
+    let text_x = rect.left() + padding + 2.0;
+    let max_chars = ((width - padding * 2.0 - 4.0) / 13.5).max(6.0) as usize;
     painter.text(
-        egui::pos2(rect.left(), cover_rect.bottom() + 6.0),
+        egui::pos2(text_x, cover_rect.bottom() + 9.0),
         Align2::LEFT_TOP,
         ellipsize(&playlist.name, max_chars),
-        FontId::proportional(14.0),
-        ui.visuals().text_color(),
+        FontId::proportional(13.5),
+        if hovered { p.accent } else { p.text },
     );
     let sub = if playlist.total > 0 {
         format!("{} 首", playlist.total)
@@ -2231,11 +3978,11 @@ fn playlist_card(
         format!("{} 播放", format_count(playlist.listencnt))
     };
     painter.text(
-        egui::pos2(rect.left(), cover_rect.bottom() + 28.0),
+        egui::pos2(text_x, cover_rect.bottom() + 30.0),
         Align2::LEFT_TOP,
         sub,
         FontId::proportional(11.0),
-        ui.visuals().weak_text_color(),
+        p.weak,
     );
     response.clicked()
 }
@@ -2245,46 +3992,50 @@ fn rank_list(
     textures: &mut TextureCache,
     ranks: &[MusicRank],
 ) -> Option<usize> {
+    let p = Palette::for_ui(ui);
     let mut clicked = None;
     for (index, rank) in ranks.iter().enumerate() {
-        let height = 104.0;
+        let height = 100.0;
         let (rect, response) =
             ui.allocate_exact_size(egui::vec2(ui.available_width(), height), Sense::click());
-        let painter = ui.painter();
-        if response.hovered() {
-            painter.rect_filled(rect, egui::CornerRadius::same(8), ui.visuals().faint_bg_color);
-        }
-        let cover_rect = egui::Rect::from_min_size(
-            egui::pos2(rect.left() + 8.0, rect.center().y - 42.0),
-            Vec2::splat(84.0),
-        );
+        let painter = ui.painter().clone();
+        let hovered = response.hovered();
         painter.rect_filled(
-            cover_rect,
-            egui::CornerRadius::same(6),
-            cover_placeholder_fill(ui),
+            rect,
+            egui::CornerRadius::same(14),
+            if hovered { p.card_hover } else { p.card },
         );
-        if let Some(texture) = textures.get(ui.ctx(), rank.cover()) {
-            painter.image(
-                texture.id(),
-                cover_rect,
-                egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                Color32::WHITE,
-            );
-        }
-        let text_x = cover_rect.right() + 14.0;
+        painter.rect_stroke(
+            rect,
+            egui::CornerRadius::same(14),
+            Stroke::new(
+                1.0_f32,
+                if hovered { p.stroke_strong } else { p.stroke },
+            ),
+            egui::StrokeKind::Inside,
+        );
+
+        let cover_rect = Rect::from_min_size(
+            egui::pos2(rect.left() + 12.0, rect.center().y - 38.0),
+            Vec2::splat(76.0),
+        );
+        let texture = textures.get(ui.ctx(), rank.cover()).map(|t| t.id());
+        theme::paint_cover(ui, cover_rect, 10, texture, &p);
+
+        let text_x = cover_rect.right() + 16.0;
         painter.text(
-            egui::pos2(text_x, rect.top() + 14.0),
+            egui::pos2(text_x, rect.top() + 18.0),
             Align2::LEFT_TOP,
-            ellipsize(&rank.name, 28),
-            FontId::proportional(16.0),
-            ui.visuals().text_color(),
+            ellipsize(&rank.name, 26),
+            theme::display(17.0),
+            p.text,
         );
         painter.text(
-            egui::pos2(text_x, rect.top() + 40.0),
+            egui::pos2(text_x, rect.top() + 45.0),
             Align2::LEFT_TOP,
             format!("{} · {} 首", rank.leader, rank.num),
-            FontId::proportional(12.0),
-            ui.visuals().weak_text_color(),
+            FontId::proportional(11.5),
+            p.weak,
         );
         let preview = rank
             .music_list
@@ -2294,19 +4045,29 @@ fn rank_list(
             .collect::<Vec<_>>()
             .join("  /  ");
         if !preview.is_empty() {
-            let width_chars = ((rect.width() - 140.0) / 12.0).max(10.0) as usize;
+            let width_chars = ((rect.width() - 190.0) / 11.5).max(10.0) as usize;
             painter.text(
-                egui::pos2(text_x, rect.top() + 66.0),
+                egui::pos2(text_x, rect.top() + 68.0),
                 Align2::LEFT_TOP,
                 ellipsize(&preview, width_chars),
                 FontId::proportional(11.0),
-                ui.visuals().weak_text_color(),
+                p.weak,
+            );
+        }
+        if hovered {
+            let center = egui::pos2(rect.right() - 30.0, rect.center().y);
+            painter.circle_filled(center, 18.0, p.accent_soft);
+            theme::paint_icon(
+                &painter,
+                Rect::from_center_size(center, Vec2::splat(18.0)),
+                Icon::Play,
+                p.accent,
             );
         }
         if response.clicked() {
             clicked = Some(index);
         }
-        ui.add_space(4.0);
+        ui.add_space(8.0);
     }
     clicked
 }
@@ -2316,123 +4077,142 @@ fn song_list(
     textures: &mut TextureCache,
     songs: &[Music],
     current: Option<i64>,
+    playing: bool,
     favorites: &HashSet<(String, i64)>,
     show_index: bool,
 ) -> Option<SongAction> {
+    let p = Palette::for_ui(ui);
     let mut action = None;
-    let row_height = 52.0;
+    let row_height = 58.0;
+    let time = ui.ctx().input(|i| i.time) as f32;
+
     for (index, song) in songs.iter().enumerate() {
         let (rect, response) =
             ui.allocate_exact_size(egui::vec2(ui.available_width(), row_height), Sense::click());
         let is_current = current == Some(song.id);
-        // Painter 是句柄，克隆后可以在同一行里继续创建子按钮的交互区域
+        let hovered = response.hovered();
         let painter = ui.painter().clone();
-        if response.hovered() || is_current {
-            let fill = if is_current {
-                ui.visuals().selection.bg_fill.gamma_multiply(0.35)
-            } else {
-                ui.visuals().faint_bg_color
-            };
-            painter.rect_filled(rect, egui::CornerRadius::same(8), fill);
+
+        if is_current {
+            painter.rect_filled(rect, egui::CornerRadius::same(10), p.accent_soft);
+            painter.rect_filled(
+                Rect::from_center_size(
+                    egui::pos2(rect.left() + 1.0, rect.center().y),
+                    egui::vec2(3.0, 20.0),
+                ),
+                egui::CornerRadius::same(2),
+                p.accent,
+            );
+        } else if hovered {
+            painter.rect_filled(rect, egui::CornerRadius::same(10), p.hover());
         }
 
-        let mut text_x = rect.left() + 10.0;
+        let mut text_x = rect.left() + 14.0;
         if show_index {
-            painter.text(
-                egui::pos2(rect.left() + 12.0, rect.center().y),
-                Align2::LEFT_CENTER,
-                format!("{:02}", index + 1),
-                FontId::monospace(12.0),
-                ui.visuals().weak_text_color(),
+            let marker = Rect::from_center_size(
+                egui::pos2(rect.left() + 22.0, rect.center().y),
+                Vec2::splat(16.0),
             );
+            if is_current {
+                paint_eq(&painter, marker, p.accent, time, playing);
+            } else {
+                painter.text(
+                    marker.center(),
+                    Align2::CENTER_CENTER,
+                    format!("{:02}", index + 1),
+                    FontId::monospace(11.5),
+                    p.weak,
+                );
+            }
             text_x = rect.left() + 42.0;
         }
 
-        let thumb_rect = egui::Rect::from_min_size(
-            egui::pos2(text_x, rect.center().y - 18.0),
-            Vec2::splat(36.0),
+        let thumb_rect = Rect::from_min_size(
+            egui::pos2(text_x, rect.center().y - 19.0),
+            Vec2::splat(38.0),
         );
-        painter.rect_filled(
-            thumb_rect,
-            egui::CornerRadius::same(5),
-            cover_placeholder_fill(ui),
-        );
-        if let Some(texture) = textures.get(ui.ctx(), song.cover()) {
-            painter.image(
-                texture.id(),
-                thumb_rect,
-                egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                Color32::WHITE,
-            );
-        }
-        text_x = thumb_rect.right() + 10.0;
+        let texture = textures.get(ui.ctx(), song.cover()).map(|t| t.id());
+        theme::paint_cover(ui, thumb_rect, 6, texture, &p);
+        text_x = thumb_rect.right() + 12.0;
 
-        let reserved = 168.0;
+        let reserved = 150.0;
         let text_width = (rect.right() - reserved - text_x).max(60.0);
-        let title_chars = (text_width / 14.0).max(8.0) as usize;
+        let title_chars = (text_width / 13.5).max(8.0) as usize;
         painter.text(
-            egui::pos2(text_x, rect.center().y - 9.0),
+            egui::pos2(text_x, rect.center().y - 9.5),
             Align2::LEFT_CENTER,
             ellipsize(song.title(), title_chars),
-            FontId::proportional(14.0),
-            ui.visuals().text_color(),
+            FontId::proportional(13.5),
+            if is_current { p.accent } else { p.text },
         );
-        let artist_chars = (text_width / 12.0).max(10.0) as usize;
+        let artist_chars = (text_width / 11.5).max(10.0) as usize;
         painter.text(
-            egui::pos2(text_x, rect.center().y + 10.0),
+            egui::pos2(text_x, rect.center().y + 10.5),
             Align2::LEFT_CENTER,
             ellipsize(&song.artist, artist_chars),
             FontId::proportional(11.0),
-            ui.visuals().weak_text_color(),
+            p.weak,
         );
 
         painter.text(
-            egui::pos2(rect.right() - 104.0, rect.center().y),
+            egui::pos2(rect.right() - 108.0, rect.center().y),
             Align2::RIGHT_CENTER,
             fmt_time(song.duration as f64),
-            FontId::monospace(11.0),
-            ui.visuals().weak_text_color(),
+            FontId::monospace(10.5),
+            p.weak,
         );
 
         let is_favorite = favorites.contains(&(song.source.clone(), song.id));
-        let favorite_rect = egui::Rect::from_center_size(
-            egui::pos2(rect.right() - 62.0, rect.center().y),
-            Vec2::splat(26.0),
+        let favorite_rect = Rect::from_center_size(
+            egui::pos2(rect.right() - 60.0, rect.center().y),
+            Vec2::splat(28.0),
         );
         let favorite_response =
             ui.interact(favorite_rect, ui.id().with(("fav", index)), Sense::click());
-        painter.text(
-            favorite_rect.center(),
-            Align2::CENTER_CENTER,
-            if is_favorite { "♥" } else { "♡" },
-            FontId::proportional(15.0),
+        if favorite_response.hovered() {
+            painter.circle_filled(favorite_rect.center(), 12.0, p.hover());
+        }
+        theme::paint_icon(
+            &painter,
+            Rect::from_center_size(favorite_rect.center(), Vec2::splat(16.0)),
+            Icon::Heart,
             if is_favorite {
-                ACCENT
+                p.accent
+            } else if favorite_response.hovered() {
+                p.text
             } else {
-                ui.visuals().weak_text_color()
+                p.weak
             },
         );
 
-        let add_rect = egui::Rect::from_center_size(
-            egui::pos2(rect.right() - 26.0, rect.center().y),
-            Vec2::splat(26.0),
-        );
-        let add_response = ui.interact(add_rect, ui.id().with(("add", index)), Sense::click());
-        painter.text(
-            add_rect.center(),
-            Align2::CENTER_CENTER,
-            "+",
-            FontId::proportional(17.0),
-            ui.visuals().weak_text_color(),
-        );
+        let mut add_clicked = false;
+        if hovered || is_current {
+            let add_rect = Rect::from_center_size(
+                egui::pos2(rect.right() - 26.0, rect.center().y),
+                Vec2::splat(28.0),
+            );
+            let add_response =
+                ui.interact(add_rect, ui.id().with(("add", index)), Sense::click());
+            if add_response.hovered() {
+                painter.circle_filled(add_rect.center(), 12.0, p.hover());
+            }
+            theme::paint_icon(
+                &painter,
+                Rect::from_center_size(add_rect.center(), Vec2::splat(15.0)),
+                Icon::Plus,
+                if add_response.hovered() { p.text } else { p.weak },
+            );
+            add_clicked = add_response.clicked();
+        }
 
         if favorite_response.clicked() {
             action = Some(SongAction::Favorite(index));
-        } else if add_response.clicked() {
+        } else if add_clicked {
             action = Some(SongAction::Queue(index));
         } else if response.clicked() {
             action = Some(SongAction::Play(index));
         }
+        ui.add_space(2.0);
     }
     action
 }
@@ -2474,12 +4254,84 @@ fn parse_time_tag(tag: &str) -> Option<f64> {
     Some(minutes * 60.0 + seconds)
 }
 
+// ------------------------------------------------------------------ 搜索页控件
+
+/// 搜索历史标签的交互结果。
+enum TagAction {
+    None,
+    Click,
+    Remove,
+}
+
+/// 圆角胶囊标签：点击触发搜索；悬停时右侧出现 × 可单条删除。
+fn search_tag(ui: &mut egui::Ui, text: &str, color: Color32) -> TagAction {
+    let p = Palette::for_ui(ui);
+    let font = FontId::proportional(13.0);
+    let text_w = ui.painter().layout_no_wrap(text.to_owned(), font.clone(), color).size().x;
+    // 右侧预留 × 的位置（悬停时才画出来，但宽度固定，避免抖动）。
+    let width = text_w + 30.0;
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 32.0), Sense::click());
+    let hovered = response.hovered();
+    ui.painter().rect_filled(
+        rect,
+        egui::CornerRadius::same(16),
+        if hovered { p.card_hover } else { p.card },
+    );
+    ui.painter().rect_stroke(
+        rect,
+        egui::CornerRadius::same(16),
+        Stroke::new(1.0_f32, if hovered { p.stroke_strong } else { p.stroke }),
+        egui::StrokeKind::Inside,
+    );
+    ui.painter().text(
+        egui::pos2(rect.left() + 14.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        text,
+        font,
+        if hovered { p.text } else { color },
+    );
+
+    // × 按钮：悬停标签时才显示，单独一个 hit 区域。
+    let close_rect = Rect::from_center_size(
+        egui::pos2(rect.right() - 14.0, rect.center().y),
+        Vec2::splat(18.0),
+    );
+    let close = ui.interact(close_rect, response.id.with("remove"), Sense::click());
+    if hovered || close.hovered() {
+        theme::paint_icon(
+            ui.painter(),
+            Rect::from_center_size(close_rect.center(), Vec2::splat(10.0)),
+            Icon::Close,
+            if close.hovered() { p.text } else { p.weak },
+        );
+    }
+    if close.clicked() {
+        return TagAction::Remove;
+    }
+    if response.clicked() {
+        return TagAction::Click;
+    }
+    TagAction::None
+}
+
 fn main() -> eframe::Result<()> {
+    // 网页登录子进程模式：本进程只负责打开 WebView2 登录窗口。
+    #[cfg(windows)]
+    {
+        let mut args = std::env::args().skip(1);
+        if args.next().as_deref() == Some("--web-login") {
+            let platform = args.next().unwrap_or_else(|| "netease".to_string());
+            web_login::run_child(&platform);
+        }
+    }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1280.0, 840.0])
             .with_min_inner_size([1000.0, 660.0])
-            .with_title("QY MUSIC 桌面版"),
+            .with_title("QY MUSIC 桌面版")
+            // 去掉系统自带的标题栏（含最小化/最大化/关闭按钮），
+            // 改由 title_bar() 自绘，这样界面能保持整体风格统一。
+            .with_decorations(false),
         ..Default::default()
     };
     eframe::run_native(

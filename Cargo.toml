@@ -16,6 +16,12 @@ rodio = { version = "0.19", features = ["symphonia-isomp4", "symphonia-aac"] }
 md5 = "0.7"
 dirs = "5"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+base64 = "0.22"
+
+[target.'cfg(windows)'.dependencies]
+# 桌面端网页登录：系统 WebView2 + 独立窗口事件循环
+wry = { version = "0.58", default-features = false }
+winit = "0.30"
 
 [profile.release]
 opt-level = 2

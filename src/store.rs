@@ -39,6 +39,10 @@ fn default_theme() -> String {
     "dark".to_string()
 }
 
+fn default_true() -> bool {
+    true
+}
+
 /// 本地配置：收藏、云端 Cookie、播放设置
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Store {
@@ -50,6 +54,18 @@ pub struct Store {
     pub quality: String,
     #[serde(default = "default_theme")]
     pub theme: String,
+    /// 官方音源（服务端原生解析）
+    #[serde(default = "default_true")]
+    pub official_source: bool,
+    /// 落雪 LX 脚本音源
+    #[serde(default = "default_true")]
+    pub lx_source: bool,
+    /// 第三方 ChKSz 音源
+    #[serde(default)]
+    pub third_party_source: bool,
+    /// 自定义 ChKSz 密钥；为空时使用编译期内置密钥
+    #[serde(default)]
+    pub third_party_key: String,
     #[serde(default)]
     pub netease: PlatformAccount,
     #[serde(default)]
@@ -60,6 +76,9 @@ pub struct Store {
     pub favorite_songs: Vec<Music>,
     #[serde(default)]
     pub favorite_playlists: Vec<PlayList>,
+    /// 搜索历史（最近在前，最多 10 条）
+    #[serde(default)]
+    pub search_history: Vec<String>,
 }
 
 impl Default for Store {
@@ -69,11 +88,16 @@ impl Default for Store {
             catalog_source: default_source(),
             quality: default_quality(),
             theme: default_theme(),
+            official_source: true,
+            lx_source: true,
+            third_party_source: false,
+            third_party_key: String::new(),
             netease: PlatformAccount::default(),
             qq: PlatformAccount::default(),
             kugou: PlatformAccount::default(),
             favorite_songs: Vec::new(),
             favorite_playlists: Vec::new(),
+            search_history: Vec::new(),
         }
     }
 }
@@ -120,6 +144,20 @@ impl Store {
         }
     }
 
+    /// 实际使用的 ChKSz 密钥：优先用户填写，其次构建时注入的内置密钥。
+    pub fn third_party_key(&self) -> String {
+        let custom = self.third_party_key.trim();
+        if !custom.is_empty() {
+            return custom.to_string();
+        }
+        let builtin = option_env!("CHKSZ_API_KEY").unwrap_or("").trim();
+        builtin.to_string()
+    }
+
+    pub fn has_third_party_key(&self) -> bool {
+        !self.third_party_key().is_empty()
+    }
+
     pub fn is_favorite(&self, music: &Music) -> bool {
         self.favorite_songs
             .iter()
@@ -128,6 +166,25 @@ impl Store {
 
     pub fn is_favorite_playlist(&self, id: i64) -> bool {
         self.favorite_playlists.iter().any(|p| p.id == id)
+    }
+
+    /// 记录一次搜索：去重后放到最前，最多保留 10 条。
+    pub fn push_search_history(&mut self, keyword: &str) {
+        let keyword = keyword.trim();
+        if keyword.is_empty() {
+            return;
+        }
+        self.search_history.retain(|k| k != keyword);
+        self.search_history.insert(0, keyword.to_string());
+        self.search_history.truncate(10);
+    }
+
+    pub fn remove_search_history(&mut self, keyword: &str) {
+        self.search_history.retain(|k| k != keyword);
+    }
+
+    pub fn clear_search_history(&mut self) {
+        self.search_history.clear();
     }
 }
 
