@@ -378,12 +378,12 @@ object SPConfig {
   }
 
   /**
-   * 登录云端平台后是否提示把首页曲库切到该平台（默认关闭）。
+   * 登录云端平台后是否提示把首页曲库切到该平台（默认开启）。
    * 开启后只在登录成功且曲库不一致时询问一次，不会自动切换。
    */
   const val ASK_SWITCH_CATALOG_ON_LOGIN = "ask_switch_catalog_on_login"
 
-  fun askSwitchCatalogOnLogin(): Boolean = ASK_SWITCH_CATALOG_ON_LOGIN.getRequired(false)
+  fun askSwitchCatalogOnLogin(): Boolean = ASK_SWITCH_CATALOG_ON_LOGIN.getRequired(true)
 
   fun setAskSwitchCatalogOnLogin(enabled: Boolean) {
     ASK_SWITCH_CATALOG_ON_LOGIN put enabled

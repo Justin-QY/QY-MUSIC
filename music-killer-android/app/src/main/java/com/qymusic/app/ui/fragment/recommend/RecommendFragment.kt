@@ -42,7 +42,6 @@ import com.qymusic.app.model.PlayListTagModel
 import com.qymusic.app.model.QueryPlayListParams
 import com.qymusic.app.ui.activity.PlatformLoginActivity
 import com.qymusic.app.ui.fragment.HomeFragmentDirections
-import com.qymusic.app.utils.CloudRepository
 import com.qymusic.app.utils.query
 import com.qymusic.app.utils.removeAllItemDecorator
 
@@ -54,8 +53,14 @@ class RecommendFragment :
   private val viewModel by viewModels<RecommendViewModel>()
 
   private companion object {
-    /** 首页云端内容缓存时长：5 分钟内切回首页不重复请求 */
+    /** 首页推荐内容缓存时长：5 分钟内切回首页不重复请求 */
     const val CLOUD_TTL_MS = 5 * 60 * 1000L
+
+    /** 首页推荐歌曲条数 */
+    const val CLOUD_SONG_LIMIT = 20
+
+    /** 首页推荐歌单条数 */
+    const val CLOUD_PLAYLIST_LIMIT = 6
   }
 
   /** 当前展示的云端平台；null 表示没有已登录平台 */
@@ -66,7 +71,6 @@ class RecommendFragment :
 
   private var cloudSongs: List<MusicModel> = emptyList()
   private var cloudLists: List<PlayListModel> = emptyList()
-  private var cloudLiked: List<MusicModel> = emptyList()
 
   /** 云端内容加载中 / 请求失败，用于空态提示 */
   private var cloudLoading = false
@@ -293,8 +297,8 @@ class RecommendFragment :
   }
 
   /**
-   * 根据已登录的平台展示首页「我的云端」：
-   * 网易云取账号每日推荐歌曲 + 推荐歌单；QQ / 酷狗取我喜欢的音乐 + 我的歌单。
+   * 根据已登录的平台展示首页「为你推荐」：
+   * 登录后统一展示系统推荐歌曲 + 推荐歌单，不再展示我喜欢的音乐 / 我的歌单。
    */
   private fun refreshCloudMine(force: Boolean = false) {
     val platform = currentCloudPlatform()
@@ -306,7 +310,6 @@ class RecommendFragment :
       cloudLoadedAt = 0L
       cloudSongs = emptyList()
       cloudLists = emptyList()
-      cloudLiked = emptyList()
       cloudLoading = false
       cloudFailed = false
       cloudRevealed = false
@@ -322,7 +325,6 @@ class RecommendFragment :
       cloudLoadedAt = 0L
       cloudSongs = emptyList()
       cloudLists = emptyList()
-      cloudLiked = emptyList()
       cloudLoading = false
       cloudFailed = false
       cloudRevealed = false
@@ -332,13 +334,13 @@ class RecommendFragment :
     binding.cloudMine.isVisible = true
     binding.tvCloudAccount.text = platformLabel(platform) + " · " +
       nickname(platform).ifBlank { platformLabel(platform) + "用户" }
-    binding.tvCloudListsTitle.text =
-      if (platform == PlatformLoginActivity.PLATFORM_NETEASE) "推荐歌单" else "我的歌单"
+    binding.tvCloudSongsTitle.text =
+      if (platform == PlatformLoginActivity.PLATFORM_KUGOU) "推荐歌曲" else "每日推荐"
+    binding.tvCloudListsTitle.text = "推荐歌单"
 
     // 先渲染已有内容，切回首页时不用等网络
     bindCloudSongList(binding.tvCloudSongsTitle, binding.llCloudSongs, cloudSongs)
     bindCloudPlaylists(cloudLists)
-    bindCloudSongList(binding.tvCloudLikedTitle, binding.llCloudLiked, cloudLiked)
     updateCloudEmpty()
 
     val fresh = platform == cloudDataPlatform &&
@@ -357,8 +359,7 @@ class RecommendFragment :
 
   /** 空态：没有账号内容时给出加载 / 重试提示，避免只显示一行账号名 */
   private fun updateCloudEmpty() {
-    val hasContent =
-      cloudSongs.isNotEmpty() || cloudLists.isNotEmpty() || cloudLiked.isNotEmpty()
+    val hasContent = cloudSongs.isNotEmpty() || cloudLists.isNotEmpty()
     binding.tvCloudEmpty.isVisible = !hasContent
     if (hasContent) {
       // 内容第一次到达时淡入，避免整块内容突然弹出
@@ -392,60 +393,50 @@ class RecommendFragment :
     cloudDataPlatform = platform
     cloudJob = viewLifecycleOwner.lifecycleScope.launch {
       try {
-        if (platform == PlatformLoginActivity.PLATFORM_NETEASE) {
-          val cookie = SPConfig.neteaseCookie()
-          if (cookie.isBlank()) {
-            finishCloudLoad(platform, failed = true)
-            return@launch
-          }
-          val songs = async {
-            Get<List<MusicModel>>(Api.NETEASE_RECOMMEND_SONGS) {
-              addQuery("cookie", cookie)
-            }.await()
-          }
-          val playlists = async {
-            Get<List<PlayListModel>>(Api.NETEASE_RECOMMEND_PLAYLISTS) {
-              addQuery("cookie", cookie)
-            }.await()
-          }
-          val songData = awaitOrNull(songs)
-          val playlistData = awaitOrNull(playlists)
-          if (cloudDataPlatform != platform) {
-            return@launch
-          }
-          songData?.takeIf { it.isNotEmpty() }?.let {
-            cloudSongs = it
-            bindCloudSongList(binding.tvCloudSongsTitle, binding.llCloudSongs, it)
-          }
-          playlistData?.takeIf { it.isNotEmpty() }?.let {
-            cloudLists = it
-            bindCloudPlaylists(it)
-          }
-          if (songData != null || playlistData != null) {
-            cloudLoadedAt = System.currentTimeMillis()
-          }
-          finishCloudLoad(platform, failed = songData == null && playlistData == null)
-        } else {
-          val liked = async { CloudRepository.liked(platform) }
-          val playlists = async { CloudRepository.playlists(platform) }
-          val likedData = awaitOrNull(liked)
-          val playlistData = awaitOrNull(playlists)
-          if (cloudDataPlatform != platform) {
-            return@launch
-          }
-          likedData?.takeIf { it.isNotEmpty() }?.let {
-            cloudLiked = it
-            bindCloudSongList(binding.tvCloudLikedTitle, binding.llCloudLiked, it)
-          }
-          playlistData?.takeIf { it.isNotEmpty() }?.let {
-            cloudLists = it
-            bindCloudPlaylists(it)
-          }
-          if (likedData != null || playlistData != null) {
-            cloudLoadedAt = System.currentTimeMillis()
-          }
-          finishCloudLoad(platform, failed = likedData == null && playlistData == null)
+        val cookie = cookieOf(platform)
+        if (cookie.isBlank()) {
+          finishCloudLoad(platform, failed = true)
+          return@launch
         }
+        val songUrl = when (platform) {
+          PlatformLoginActivity.PLATFORM_QQ -> Api.QQ_RECOMMEND_SONGS
+          PlatformLoginActivity.PLATFORM_KUGOU -> Api.KUGOU_RECOMMEND_SONGS
+          else -> Api.NETEASE_RECOMMEND_SONGS
+        }
+        val playlistUrl = when (platform) {
+          PlatformLoginActivity.PLATFORM_QQ -> Api.QQ_RECOMMEND_PLAYLISTS
+          PlatformLoginActivity.PLATFORM_KUGOU -> Api.KUGOU_RECOMMEND_PLAYLISTS
+          else -> Api.NETEASE_RECOMMEND_PLAYLISTS
+        }
+        val songs = async {
+          Get<List<MusicModel>>(songUrl) {
+            addQuery("cookie", cookie)
+            addQuery("limit", CLOUD_SONG_LIMIT)
+          }.await()
+        }
+        val playlists = async {
+          Get<List<PlayListModel>>(playlistUrl) {
+            addQuery("cookie", cookie)
+            addQuery("limit", CLOUD_PLAYLIST_LIMIT)
+          }.await()
+        }
+        val songData = awaitOrNull(songs)
+        val playlistData = awaitOrNull(playlists)
+        if (cloudDataPlatform != platform) {
+          return@launch
+        }
+        songData?.takeIf { it.isNotEmpty() }?.let {
+          cloudSongs = it
+          bindCloudSongList(binding.tvCloudSongsTitle, binding.llCloudSongs, it)
+        }
+        playlistData?.takeIf { it.isNotEmpty() }?.let {
+          cloudLists = it
+          bindCloudPlaylists(it)
+        }
+        if (songData != null || playlistData != null) {
+          cloudLoadedAt = System.currentTimeMillis()
+        }
+        finishCloudLoad(platform, failed = songData == null && playlistData == null)
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
@@ -533,9 +524,18 @@ class RecommendFragment :
     binding.llCloudLists.addView(row)
   }
 
-  /** 已启用平台中第一个已登录的平台 */
-  private fun currentCloudPlatform(): String? =
-    SPConfig.enabledCloudPlatforms().firstOrNull { isCloudLoggedIn(it) }
+  /**
+   * 首页个性化推荐跟随「首页曲库」：只有当前曲库对应的平台已登录时才展示。
+   * 曲库是网易云但只登录了 QQ 时，首页仍显示网易云的通用内容，不混入其它账号的推荐。
+   */
+  private fun currentCloudPlatform(): String? {
+    val platform = when (SPConfig.catalogSource()) {
+      SPConfig.SOURCE_QQ -> PlatformLoginActivity.PLATFORM_QQ
+      SPConfig.SOURCE_KUGOU -> PlatformLoginActivity.PLATFORM_KUGOU
+      else -> PlatformLoginActivity.PLATFORM_NETEASE
+    }
+    return platform.takeIf { isCloudLoggedIn(it) }
+  }
 
   private fun isCloudLoggedIn(platform: String): Boolean = when (platform) {
     PlatformLoginActivity.PLATFORM_QQ -> SPConfig.isQqLoggedIn()
@@ -553,6 +553,12 @@ class RecommendFragment :
     PlatformLoginActivity.PLATFORM_QQ -> SPConfig.qqNickname()
     PlatformLoginActivity.PLATFORM_KUGOU -> SPConfig.kugouNickname()
     else -> SPConfig.neteaseNickname()
+  }
+
+  private fun cookieOf(platform: String): String = when (platform) {
+    PlatformLoginActivity.PLATFORM_QQ -> SPConfig.qqCookie()
+    PlatformLoginActivity.PLATFORM_KUGOU -> SPConfig.kugouCookie()
+    else -> SPConfig.neteaseCookie()
   }
 
   override fun onSaveInstanceState(outState: Bundle) {

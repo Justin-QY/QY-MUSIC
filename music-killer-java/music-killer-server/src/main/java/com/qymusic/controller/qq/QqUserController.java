@@ -41,4 +41,18 @@ public class QqUserController {
                                      @RequestParam(defaultValue = "30") int limit) {
         return qqUserService.liked(cookie, limit);
     }
+
+    @Operation(summary = "QQ 每日推荐歌曲（系统推荐）")
+    @GetMapping("/recommend/songs")
+    public Result<List<Music>> recommendSongs(@RequestParam String cookie,
+                                              @RequestParam(defaultValue = "20") int limit) {
+        return qqUserService.recommendSongs(cookie, limit);
+    }
+
+    @Operation(summary = "QQ 推荐歌单（系统推荐）")
+    @GetMapping("/recommend/playlists")
+    public Result<List<PlayList>> recommendPlaylists(@RequestParam String cookie,
+                                                     @RequestParam(defaultValue = "6") int limit) {
+        return qqUserService.recommendPlaylists(cookie, limit);
+    }
 }

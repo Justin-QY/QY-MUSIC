@@ -126,22 +126,94 @@ public class KugouUserService {
             return Result.error("请先登录酷狗音乐");
         }
         JsonNode root = cloudLists(userId, token, cookie, 1, 100);
-        JsonNode info = root == null ? null : root.path("data").path("info");
-        long listId = 0L;
-        if (info != null && info.isArray()) {
-            for (JsonNode node : info) {
-                String name = firstNonBlank(node.path("name").asText(""),
-                        node.path("specialname").asText(""));
-                if (name.contains("喜欢") || name.contains("收藏")) {
-                    listId = node.path("listid").asLong(node.path("specialid").asLong(0));
-                    break;
-                }
-            }
-        }
+        long listId = findFavoriteListId(root);
         if (listId <= 0) {
             log.info("酷狗账号没有找到喜欢/收藏云歌单 userid={}", userId);
             return Result.success(new ArrayList<>());
         }
+        return Result.success(cloudListSongs(listId, userId, token, cookie, limit));
+    }
+
+    /**
+     * 系统推荐歌曲。
+     *
+     * <p>优先取账号云歌单里的「每日推荐」；没有该歌单时退回系统推荐歌单的第一张，
+     * 保证登录后首页始终有歌曲可播。没有登录态时直接走推荐歌单。</p>
+     */
+    public Result<List<Music>> recommendSongs(String cookie, int limit) {
+        int max = Math.max(1, Math.min(100, limit));
+        String userId = userId(cookie);
+        String token = KugouClient.cookieValue(cookie, "token");
+        if (!userId.isBlank() && !token.isBlank()) {
+            JsonNode root = cloudLists(userId, token, cookie, 1, 100);
+            long dailyListId = findDailyListId(root);
+            if (dailyListId > 0) {
+                List<Music> songs = cloudListSongs(dailyListId, userId, token, cookie, max);
+                if (!songs.isEmpty()) {
+                    return Result.success(songs);
+                }
+            }
+        }
+        for (PlayList playlist : recommendedPlaylists()) {
+            if (playlist.getId() == null || playlist.getId() <= 0) {
+                continue;
+            }
+            Result<PlayList> detail = kugouCatalogService.playlistInfo(playlist.getId(), 1, max);
+            List<Music> songs = detail.getData() == null ? null : detail.getData().getMusicList();
+            if (songs != null && !songs.isEmpty()) {
+                return Result.success(songs);
+            }
+        }
+        return Result.success(new ArrayList<>());
+    }
+
+    /**
+     * 系统推荐歌单。
+     */
+    public Result<List<PlayList>> recommendPlaylists(String cookie, int limit) {
+        int max = Math.max(1, Math.min(30, limit));
+        List<PlayList> lists = recommendedPlaylists();
+        return Result.success(lists.subList(0, Math.min(max, lists.size())));
+    }
+
+    /** 云歌单里找「每日推荐」（名字里同时带“每日”和“推荐”） */
+    private long findDailyListId(JsonNode root) {
+        JsonNode info = root == null ? null : root.path("data").path("info");
+        if (info == null || !info.isArray()) {
+            return 0L;
+        }
+        for (JsonNode node : info) {
+            String name = clean(firstNonBlank(node.path("name").asText(""),
+                    node.path("specialname").asText("").replaceAll("<[^>]*>", "")));
+            if (name.contains("每日") && name.contains("推荐")) {
+                long listId = node.path("listid").asLong(node.path("specialid").asLong(0));
+                if (listId > 0) {
+                    return listId;
+                }
+            }
+        }
+        return 0L;
+    }
+
+    /** 云歌单里找「喜欢 / 收藏」 */
+    private long findFavoriteListId(JsonNode root) {
+        JsonNode info = root == null ? null : root.path("data").path("info");
+        if (info == null || !info.isArray()) {
+            return 0L;
+        }
+        for (JsonNode node : info) {
+            String name = firstNonBlank(node.path("name").asText(""),
+                    node.path("specialname").asText(""));
+            if (name.contains("喜欢") || name.contains("收藏")) {
+                return node.path("listid").asLong(node.path("specialid").asLong(0));
+            }
+        }
+        return 0L;
+    }
+
+    /** 读取云歌单里的歌曲 */
+    private List<Music> cloudListSongs(long listId, String userId, String token,
+                                       String cookie, int limit) {
         ObjectNode body = MAPPER.createObjectNode();
         body.put("listid", listId);
         body.put("userid", parseLong(userId));
@@ -169,7 +241,16 @@ public class KugouUserService {
                 }
             }
         }
-        return Result.success(list);
+        return list;
+    }
+
+    /** 平台推荐歌单 */
+    private List<PlayList> recommendedPlaylists() {
+        Result<com.qymusic.data.PageResponse<PlayList>> recommend =
+                kugouCatalogService.recommendPlaylist();
+        List<PlayList> lists = recommend.getData() == null
+                ? null : recommend.getData().getData();
+        return lists == null ? new ArrayList<>() : lists;
     }
 
     /**

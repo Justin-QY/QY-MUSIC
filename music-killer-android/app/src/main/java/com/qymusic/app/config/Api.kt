@@ -145,11 +145,15 @@ object Api {
   const val QQ_ACCOUNT = "/qq/user/account"
   const val QQ_PLAYLISTS = "/qq/user/playlists"
   const val QQ_LIKED = "/qq/user/liked"
+  const val QQ_RECOMMEND_SONGS = "/qq/user/recommend/songs"
+  const val QQ_RECOMMEND_PLAYLISTS = "/qq/user/recommend/playlists"
 
   /** 酷狗概念版账号（云端） */
   const val KUGOU_ACCOUNT = "/kg/user/account"
   const val KUGOU_PLAYLISTS = "/kg/user/playlists"
   const val KUGOU_LIKED = "/kg/user/liked"
+  const val KUGOU_RECOMMEND_SONGS = "/kg/user/recommend/songs"
+  const val KUGOU_RECOMMEND_PLAYLISTS = "/kg/user/recommend/playlists"
 
   /** 酷狗签到领 VIP */
   const val KUGOU_VIP_STATUS = "/kg/vip/status"

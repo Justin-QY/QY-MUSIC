@@ -143,7 +143,7 @@ class InterfaceSettingsFragment :
   }
 
   /**
-   * 登录云端平台后询问是否把首页曲库切到该平台（默认关闭）。
+   * 登录云端平台后询问是否把首页曲库切到该平台（默认开启）。
    * 开启后只在登录成功且曲库不一致时提示，用户确认后才切换，不会自动改。
    */
   private fun initAskSwitchToggle() {

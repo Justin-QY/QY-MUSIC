@@ -12,6 +12,7 @@ import com.qymusic.result.Result;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 
@@ -117,27 +118,128 @@ public class QqUserService {
             if (song == null) {
                 continue;
             }
-            Music music = new Music();
-            music.setSource("qq");
-            music.setSourceId(mid);
-            music.setId(QqCatalogService.hash64(mid));
-            music.setName(song.path("name").asText(""));
-            music.setArtist(joinSingers(song.path("singer")));
-            String albumMid = song.path("album").path("mid").asText("");
-            music.setAlbum(song.path("album").path("name").asText(""));
-            music.setAlbumId(albumMid.isBlank() ? 0L : QqCatalogService.hash64(albumMid));
-            String pic = albumMid.isBlank() ? ""
-                    : "https://y.gtimg.cn/music/photo_new/T002R300x300M000" + albumMid + ".jpg";
-            music.setPic(pic);
-            music.setPic120(pic);
-            music.setAlbumPic(pic);
-            music.setDuration(song.path("interval").asInt(0));
-            music.setHasLossless(true);
-            if (!music.getName().isBlank()) {
+            Music music = toMusic(mid, song);
+            if (music != null) {
                 list.add(music);
             }
         }
         return Result.success(list);
+    }
+
+    /**
+     * 每日推荐歌曲（系统推荐）。
+     *
+     * <p>QQ 的推荐信息流会按登录态给出「每日推荐」卡片，卡片的字段结构和歌曲一致；
+     * 未登录或 Cookie 失效时接口只返回歌单卡片，此时返回空列表，由客户端只展示推荐歌单。</p>
+     */
+    public Result<List<Music>> recommendSongs(String cookie, int limit) {
+        if (!StringUtils.hasText(cookie)) {
+            return Result.error("请先登录 QQ 音乐");
+        }
+        int max = Math.max(1, Math.min(50, limit));
+        JsonNode data = qqMusicClient.recommendFeed(cookie, 0, max);
+        List<Music> list = new ArrayList<>();
+        collectRecommendedSongs(data, list, new LinkedHashSet<>(), max);
+        return Result.success(list);
+    }
+
+    /**
+     * 系统推荐歌单（歌单广场推荐位）。
+     */
+    public Result<List<PlayList>> recommendPlaylists(String cookie, int limit) {
+        if (!StringUtils.hasText(cookie)) {
+            return Result.error("请先登录 QQ 音乐");
+        }
+        int max = Math.max(1, Math.min(30, limit));
+        JsonNode data = qqMusicClient.recommendPlaylists(cookie, max);
+        List<PlayList> list = new ArrayList<>();
+        JsonNode nodeList = data == null ? null : data.path("List");
+        if (nodeList != null && nodeList.isArray()) {
+            for (JsonNode entry : nodeList) {
+                JsonNode basic = entry.path("Playlist").path("basic");
+                long tid = basic.path("tid").asLong(0);
+                String title = basic.path("title").asText("");
+                if (tid <= 0 || title.isBlank()) {
+                    continue;
+                }
+                PlayList playlist = new PlayList();
+                playlist.setId(tid);
+                playlist.setName(title);
+                JsonNode cover = basic.path("cover");
+                String pic = firstNonBlank(cover.path("medium_url").asText(""),
+                        cover.path("small_url").asText(""), cover.path("big_url").asText(""));
+                playlist.setImg(pic);
+                playlist.setImg700(pic);
+                playlist.setTotal(basic.path("song_cnt").asInt(0));
+                playlist.setListencnt(basic.path("play_cnt").asLong(0));
+                playlist.setUname(firstNonBlank(basic.path("creator").path("nick").asText(""), "QQ音乐"));
+                playlist.setDesc(basic.path("desc").asText(""));
+                list.add(playlist);
+                if (list.size() >= max) {
+                    break;
+                }
+            }
+        }
+        return Result.success(list);
+    }
+
+    /**
+     * 在推荐信息流里递归找歌曲卡片：歌单卡片没有 mid/singer，会被跳过。
+     */
+    private void collectRecommendedSongs(JsonNode node, List<Music> out,
+                                         java.util.Set<String> seen, int limit) {
+        if (node == null || node.isMissingNode() || node.isNull() || out.size() >= limit) {
+            return;
+        }
+        if (node.isArray()) {
+            for (JsonNode child : node) {
+                collectRecommendedSongs(child, out, seen, limit);
+            }
+            return;
+        }
+        if (!node.isObject()) {
+            return;
+        }
+        String mid = node.path("mid").asText("");
+        if (mid.matches("[0-9A-Za-z]{10,16}") && node.has("name")
+                && (node.has("singer") || node.has("interval") || node.has("album"))) {
+            if (seen.add(mid)) {
+                Music music = toMusic(mid, node);
+                if (music != null) {
+                    out.add(music);
+                }
+            }
+            return;
+        }
+        node.forEach(child -> collectRecommendedSongs(child, out, seen, limit));
+    }
+
+    /** QQ 歌曲节点 → 客户端 Music（推荐卡片与歌曲详情字段一致） */
+    private Music toMusic(String mid, JsonNode song) {
+        if (song == null || song.isMissingNode() || song.isNull()) {
+            return null;
+        }
+        String name = firstNonBlank(song.path("name").asText(""), song.path("title").asText(""));
+        if (name.isBlank()) {
+            return null;
+        }
+        Music music = new Music();
+        music.setSource("qq");
+        music.setSourceId(mid);
+        music.setId(QqCatalogService.hash64(mid));
+        music.setName(name);
+        music.setArtist(joinSingers(song.path("singer")));
+        String albumMid = song.path("album").path("mid").asText("");
+        music.setAlbum(song.path("album").path("name").asText(""));
+        music.setAlbumId(albumMid.isBlank() ? 0L : QqCatalogService.hash64(albumMid));
+        String pic = albumMid.isBlank() ? ""
+                : "https://y.gtimg.cn/music/photo_new/T002R300x300M000" + albumMid + ".jpg";
+        music.setPic(pic);
+        music.setPic120(pic);
+        music.setAlbumPic(pic);
+        music.setDuration(song.path("interval").asInt(0));
+        music.setHasLossless(true);
+        return music;
     }
 
     private String joinSingers(JsonNode singers) {
@@ -158,8 +260,16 @@ public class QqUserService {
         return sb.toString();
     }
 
-    private String cookieValue(String cookie, String name) {
-        if (cookie == null) {
+    private String firstNonBlank(String... values) {
+        for (String value : values) {
+            if (value != null && !value.isBlank()) {
+                return value;
+            }
+        }
+        return "";
+    }
+
+    private String cookieValue(String cookie, String name) {        if (cookie == null) {
             return "";
         }
         for (String part : cookie.split(";")) {

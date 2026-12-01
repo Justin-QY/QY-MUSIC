@@ -41,4 +41,18 @@ public class KgUserController {
                                      @RequestParam(defaultValue = "30") int limit) {
         return kugouUserService.liked(cookie, limit);
     }
+
+    @Operation(summary = "酷狗每日推荐歌曲（系统推荐）")
+    @GetMapping("/recommend/songs")
+    public Result<List<Music>> recommendSongs(@RequestParam String cookie,
+                                              @RequestParam(defaultValue = "20") int limit) {
+        return kugouUserService.recommendSongs(cookie, limit);
+    }
+
+    @Operation(summary = "酷狗推荐歌单（系统推荐）")
+    @GetMapping("/recommend/playlists")
+    public Result<List<PlayList>> recommendPlaylists(@RequestParam String cookie,
+                                                     @RequestParam(defaultValue = "6") int limit) {
+        return kugouUserService.recommendPlaylists(cookie, limit);
+    }
 }

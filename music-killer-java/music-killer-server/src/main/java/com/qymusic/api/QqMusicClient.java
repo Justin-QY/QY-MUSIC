@@ -258,6 +258,27 @@ public class QqMusicClient {
     }
 
     /**
+     * 个性化推荐信息流。登录 Cookie 有效时包含「每日推荐」歌曲，未登录只有歌单卡片。
+     */
+    public JsonNode recommendFeed(String cookie, int page, int num) {
+        ObjectNode param = MAPPER.createObjectNode();
+        param.put("Page", Math.max(0, page));
+        param.put("Num", Math.max(1, Math.min(50, num)));
+        return post(24, 0, "music.recommend.RecommendFeed", "get_recommend_feed", param, cookie);
+    }
+
+    /**
+     * 歌单广场推荐位（系统推荐歌单）。登录态优先，匿名也能返回。
+     */
+    public JsonNode recommendPlaylists(String cookie, int size) {
+        ObjectNode param = MAPPER.createObjectNode();
+        param.put("cmd", 2);
+        param.put("category_id", 10000000);
+        param.put("size", Math.max(1, Math.min(50, size)));
+        return post(24, 0, "music.playlist.PlaylistSquare", "GetRecommendFeed", param, cookie);
+    }
+
+    /**
      * 当前登录用户的歌单（含「我喜欢」）
      */
     /**

@@ -103,8 +103,11 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
         }
         val label = SPConfig.platformLabel(target)
         MaterialAlertDialogBuilder(requireContext())
-            .setTitle("切换首页曲库")
-            .setMessage("已登录$label，是否将首页曲库切换到$label？")
+            .setTitle("切换到$label 个性化推荐")
+            .setMessage(
+                "已登录$label，是否把首页曲库切换到$label，" +
+                    "展示该账号的每日推荐和推荐歌单？"
+            )
             .setPositiveButton("切换") { _, _ ->
                 SPConfig.setCatalogSource(target)
                 toast("已切换到$label，正在刷新首页")
