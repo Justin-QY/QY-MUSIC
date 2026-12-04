@@ -13,7 +13,7 @@ services:
       MYSQL_DATABASE: drny
       TZ: Asia/Shanghai
     volumes:
-      - mk-mysql-data:/var/lib/mysql
+      - qy-music-mysql-data:/var/lib/mysql
       # 仅在数据卷为空（首次启动）时执行
       - ./init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
     healthcheck:
@@ -72,5 +72,5 @@ networks:
     name: qy-music-net
 
 volumes:
-  mk-mysql-data:
-    name: mk-mysql-data
+  qy-music-mysql-data:
+    name: qy-music-mysql-data
