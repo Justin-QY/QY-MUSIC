@@ -132,9 +132,10 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
 
   private val onBackPressedCallback = object : OnBackPressedCallback(true) {
     override fun handleOnBackPressed() {
-      // 展开的播放面板优先收起
+      // 只有展开的播放面板才需要先收起；HIDDEN / SETTLING 时不要再吞掉返回键
       if (this@MainActivity::bottomBarBehavior.isInitialized &&
-        bottomBarBehavior.state != BottomSheetBehavior.STATE_COLLAPSED
+        bottomBarVisible &&
+        bottomBarBehavior.state == BottomSheetBehavior.STATE_EXPANDED
       ) {
         mainViewModel.changeBottomBarExpand(false)
         return
@@ -142,10 +143,12 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
       // 还有页面可退就交给 Navigation
       val nav = currentNavController()
       if (nav != null) {
-        val graphId = runCatching { nav.graph.id }.getOrNull()
+        val graph = runCatching { nav.graph }.getOrNull()
+        val graphId = graph?.id
+        val currentId = nav.currentDestination?.id
         // 返回栈只剩 nav_graph（页面已残留，例如 FragmentManager 已保存状态时 pop 未移除 Fragment）：
         // 先复位到起始页，否则会卡在设置页且所有跳转都会抛 action not found
-        if (graphId != null && nav.currentDestination?.id == graphId) {
+        if (graphId != null && currentId == graphId) {
           if (!recoverNavigation()) {
             recreate()
           }
@@ -155,6 +158,16 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
           // pop 后如果只剩 nav_graph，同样立即复位，避免残留页面接管点击
           if (graphId != null && nav.currentDestination?.id == graphId) {
             recoverNavigation()
+          }
+          // 部分机型上 pop 只更新了返回栈，设置页 Fragment 仍留在屏幕上：
+          // 等退出动画结束后检查一次，仍然不一致就重建
+          binding.root.postDelayed({ verifySettingsFragment(nav) }, 450)
+          return
+        }
+        // 返回栈已空但当前仍不是起始页：导航状态异常，直接回首页
+        if (graph != null && currentId != null && currentId != graph.startDestinationId) {
+          if (!navigateToStart(nav)) {
+            recreate()
           }
           return
         }
@@ -184,14 +197,45 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
     if (nav.currentDestination?.id != graph.id) {
       return false
     }
+    return navigateToStart(nav)
+  }
+
+  /** 清空返回栈并回到导航图起始页（首页）。 */
+  private fun navigateToStart(nav: NavController): Boolean {
+    val graph = runCatching { nav.graph }.getOrNull() ?: return false
     return runCatching {
       val options = androidx.navigation.NavOptions.Builder()
         .setPopUpTo(graph.id, true)
         .setLaunchSingleTop(true)
         .build()
       nav.navigate(graph.startDestinationId, null, options)
+      UiStateStore.lastNavDestination = graph.startDestinationId
       true
     }.getOrDefault(false)
+  }
+
+  /**
+   * pop 之后的兜底检查：设置页 Fragment 是否真的从屏幕上移除了。
+   *
+   * <p>极少数机型在 FragmentManager 已保存状态时，popBackStack 只更新了返回栈，
+   * Fragment 事务没有执行，于是页面还停在设置页、返回栈却认为已经回到首页。
+   * 等退出动画结束后再比对一次，发现不一致就重建 Activity。</p>
+   */
+  private fun verifySettingsFragment(nav: NavController) {
+    if (isFinishing || isDestroyed) {
+      return
+    }
+    val host = supportFragmentManager.findFragmentById(R.id.nav_host_fragment)
+      as? NavHostFragment ?: return
+    val visible = host.childFragmentManager.fragments.lastOrNull {
+      it.isVisible && !it.isRemoving &&
+        it.javaClass.name.startsWith("com.qymusic.app.ui.fragment.setting.")
+    } ?: return
+    val destination = nav.currentDestination
+      as? androidx.navigation.fragment.FragmentNavigator.Destination ?: return
+    if (destination.className != visible.javaClass.name) {
+      recreate()
+    }
   }
 
   private var serviceBound = false

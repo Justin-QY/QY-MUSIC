@@ -188,6 +188,37 @@ public class MusicService extends MediaSessionService implements Player.Listener
 
             return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_SUCCESS));
         }
+
+        @Override
+        public int onPlayerCommandRequest(
+                @NonNull MediaSession session,
+                @NonNull MediaSession.ControllerInfo controller,
+                @Player.Command int playerCommand) {
+            // 通知栏 / 车机 / 耳机上切歌时，如果当前是暂停态，先恢复播放再执行切歌。
+            // 否则 seekToNext 只会换歌，playWhenReady 仍是 false，看起来就是「切了但不播」。
+            if (isNextOrPreviousCommand(playerCommand)
+                    && mExoPlayer != null
+                    && !mExoPlayer.isPlaying()) {
+                if (mExoPlayer.getPlaybackState() == Player.STATE_IDLE) {
+                    mExoPlayer.prepare();
+                }
+                mExoPlayer.play();
+            }
+            return SessionResult.RESULT_SUCCESS;
+        }
+
+        private boolean isNextOrPreviousCommand(int command) {
+            switch (command) {
+                case Player.COMMAND_SEEK_TO_NEXT:
+                case Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM:
+                case Player.COMMAND_SEEK_TO_PREVIOUS:
+                case Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM:
+                case Player.COMMAND_SEEK_TO_DEFAULT_POSITION:
+                    return true;
+                default:
+                    return false;
+            }
+        }
     }
 
     @Override
@@ -258,6 +289,19 @@ public class MusicService extends MediaSessionService implements Player.Listener
     public void onMediaItemTransition(@Nullable MediaItem mediaItem, int reason) {
         if (mExoPlayer != null && !restoringState) {
             PlaybackStateStore.save(mExoPlayer);
+        }
+        // 通知栏 / 车机 / 耳机 / 播放页切歌后，如果播放器仍是暂停态就自动开播。
+        // 部分系统媒体面板直接调用 seekToNextMediaItem，不走 onPlayerCommandRequest，
+        // 这里按 SEEK / REPEAT 兜底，避免切歌后还要再点一次播放。
+        if (mExoPlayer != null
+                && !restoringState
+                && !mExoPlayer.isPlaying()
+                && (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK
+                    || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)) {
+            if (mExoPlayer.getPlaybackState() == Player.STATE_IDLE) {
+                mExoPlayer.prepare();
+            }
+            mExoPlayer.play();
         }
         // 自动切歌时检查上一首是否「没放完」：试听片段 / 被缓存成片段的歌曲会在这里恢复
         if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {

@@ -291,17 +291,13 @@ abstract class BaseMusicNavFragment<V : ViewDataBinding>(@LayoutRes contentLayou
   }
 
   /**
-   * 返回箭头：Navigation 的返回栈只剩 nav_graph（例如 FragmentManager 已保存状态时 pop 只更新了返回栈）
-   * 时 navigateUp() 无效，会卡在设置页。这里先复位到起始页，保证能退出去。
+   * 返回箭头和系统返回键走同一套逻辑：
+   * 这样返回栈异常、播放面板展开等情况都能被 MainActivity 统一兜底，
+   * 不会出现「点右上角返回没反应」。
    */
   private fun bindToolbarBack(toolbar: Toolbar) {
     toolbar.setNavigationOnClickListener {
-      val graphId = runCatching { navController.graph.id }.getOrNull()
-      if (graphId != null && navController.currentDestination?.id == graphId) {
-        activity.recoverNavigation()
-      } else {
-        navController.navigateUp()
-      }
+      activity.onBackPressedDispatcher.onBackPressed()
     }
   }
 
