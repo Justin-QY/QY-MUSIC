@@ -4,10 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#f7f9fc">
-<title>PORTAL</title>
+<title>QY Build</title>
+<meta name="description" content="QY 开发的应用集合：QY MUSIC 音乐播放器、QY FONT Windows 字体管理、QY MOVIE 影视聚合播放、TTQD 天天采配清单 PDF 转 Excel。">
 <style>
   *,*::before,*::after{box-sizing:border-box}
-  html,body{height:100%}
+  html,body{min-height:100%}
   body{
     margin:0;
     background:#f7f9fc;
@@ -15,6 +16,9 @@
     font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
     overflow-x:hidden;
     -webkit-font-smoothing:antialiased;
+    min-height:100vh;
+    display:flex;
+    flex-direction:column;
   }
 
   /* ---------- 雾层 ---------- */
@@ -26,9 +30,7 @@
     position:fixed;inset:0;z-index:0;pointer-events:none;
     filter:blur(110px);opacity:.85;
   }
-  .mist span{
-    position:absolute;border-radius:50%;
-  }
+  .mist span{position:absolute;border-radius:50%}
   .mist span:nth-child(1){
     width:52vmax;height:52vmax;left:-16vmax;top:-18vmax;
     background:radial-gradient(circle,#c7d2fe 0%,rgba(199,210,254,0) 66%);
@@ -48,7 +50,6 @@
   @keyframes drift2{to{transform:translate(-11vmax,9vmax) scale(1.08)}}
   @keyframes drift3{to{transform:translate(5vmax,-9vmax) scale(1.16)}}
 
-  /* 纸张纹面 */
   .paper{
     position:fixed;inset:0;z-index:0;pointer-events:none;opacity:.5;
     background-image:radial-gradient(rgba(15,23,42,.055) 1px,transparent 1px);
@@ -57,7 +58,6 @@
     mask-image:radial-gradient(ellipse at 50% 40%,#000 0%,transparent 78%);
   }
 
-  /* 入场雾散 */
   .fog{
     position:fixed;inset:0;z-index:9;pointer-events:none;
     background:#fff;
@@ -71,16 +71,16 @@
   /* ---------- 主体 ---------- */
   main{
     position:relative;z-index:2;
-    min-height:100%;
+    flex:1;
     display:flex;flex-direction:column;
     align-items:center;justify-content:center;
-    padding:64px 24px 96px;
-    gap:54px;
+    padding:72px 24px 56px;
+    gap:52px;
   }
   header{
     text-align:center;
     animation:rise 1s cubic-bezier(.2,.7,.2,1) backwards;
-    animation-delay:.25s;
+    animation-delay:.2s;
   }
   .badge{
     display:inline-flex;align-items:center;gap:8px;
@@ -103,161 +103,160 @@
 
   h1{
     margin:0;
-    font-size:clamp(36px,6.6vw,62px);
-    font-weight:600;letter-spacing:-.035em;line-height:1.06;
-    color:#0f172a;
+    font-size:clamp(40px,7vw,68px);
+    font-weight:600;letter-spacing:-.04em;line-height:1.05;
+    color:#1e1b4b;
+  }
+  h1 .qy{
+    background:linear-gradient(120deg,#0a0612 0%,#1b0b33 40%,#4c1d95 72%,#7c3aed 100%);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
   }
   h1 em{
     font-style:normal;
-    background:linear-gradient(96deg,#6366f1,#0ea5e9 45%,#10b981 90%);
+    background:linear-gradient(100deg,#6366f1 0%,#a855f7 26%,#ec4899 50%,#f59e0b 72%,#10b981 100%);
     -webkit-background-clip:text;background-clip:text;color:transparent;
-    background-size:220% 100%;
-    animation:flow 9s ease-in-out infinite;
+    background-size:100% 100%;
+    filter:drop-shadow(0 10px 26px rgba(168,85,247,.18));
   }
   @keyframes flow{0%,100%{background-position:0 0}50%{background-position:100% 0}}
-  .sub{
-    margin:16px 0 0;font-size:14px;letter-spacing:.06em;color:#8896ab;
-  }
+  .sub{margin:16px 0 0;font-size:14px;letter-spacing:.06em;color:#8896ab}
 
-  /* ---------- 卡片 ---------- */
-  .cards{
+  /* ---------- 应用卡片 ---------- */
+  .apps{
     display:grid;
-    grid-template-columns:repeat(4,minmax(0,1fr));
+    grid-template-columns:repeat(auto-fit,minmax(238px,1fr));
     gap:16px;
-    width:100%;max-width:980px;
-    perspective:1100px;
+    width:100%;max-width:1180px;
+    perspective:1200px;
   }
-  .card{
+  .app{
     position:relative;
-    display:flex;flex-direction:column;align-items:center;gap:14px;
-    padding:36px 20px 28px;
-    border-radius:22px;
+    display:flex;flex-direction:column;
+    padding:30px 26px 24px;
+    border-radius:24px;
     text-decoration:none;color:inherit;
-    background:linear-gradient(180deg,rgba(255,255,255,.94),rgba(255,255,255,.70));
+    background:linear-gradient(180deg,rgba(255,255,255,.95),rgba(255,255,255,.72));
     border:1px solid rgba(15,23,42,.07);
     backdrop-filter:blur(18px) saturate(1.5);
-    overflow:hidden;
-    isolation:isolate;
+    overflow:hidden;isolation:isolate;
     transform-style:preserve-3d;
     box-shadow:
       inset 0 1px 0 rgba(255,255,255,1),
       0 1px 2px rgba(15,23,42,.04),
-      0 14px 34px -18px rgba(15,23,42,.18);
+      0 18px 42px -22px rgba(15,23,42,.20);
     transition:
       transform .45s cubic-bezier(.2,.7,.2,1),
       box-shadow .45s cubic-bezier(.2,.7,.2,1),
       border-color .45s;
     animation:rise 1.1s cubic-bezier(.18,.72,.16,1) backwards;
   }
-  .card:nth-child(1){animation-delay:.40s}
-  .card:nth-child(2){animation-delay:.54s}
-  .card:nth-child(3){animation-delay:.68s}
+  .app:nth-child(1){animation-delay:.34s}
+  .app:nth-child(2){animation-delay:.46s}
+  .app:nth-child(3){animation-delay:.58s}
+  .app:nth-child(4){animation-delay:.70s}
 
-  /* 鼠标光斑 */
-  .card::before{
+  .app::before{
     content:"";position:absolute;inset:-1px;z-index:-1;
-    background:radial-gradient(300px circle at var(--mx,50%) var(--my,0%),
-      color-mix(in srgb, var(--accent) 16%, transparent),transparent 62%);
+    background:radial-gradient(320px circle at var(--mx,50%) var(--my,0%),
+      color-mix(in srgb, var(--accent) 15%, transparent),transparent 64%);
     opacity:0;transition:opacity .45s;
   }
-  .card:hover::before{opacity:1}
+  .app:hover::before{opacity:1}
 
-  /* 翻页的纸边 */
-  .card::after{
-    content:"";position:absolute;inset:0;z-index:-1;
-    background:linear-gradient(180deg,rgba(255,255,255,.85),transparent 34%);
-    opacity:.9;
-  }
-
-  .card:hover{
+  a.app:hover{
     transform:
-      rotateX(var(--rx,0deg))
-      rotateY(var(--ry,0deg))
-      translateY(-6px)
-      scale(1.012);
-    border-color:color-mix(in srgb, var(--accent) 32%, rgba(15,23,42,.07));
+      rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg))
+      translateY(-6px) scale(1.012);
+    border-color:color-mix(in srgb, var(--accent) 30%, rgba(15,23,42,.07));
     box-shadow:
       inset 0 1px 0 rgba(255,255,255,1),
       0 2px 6px rgba(15,23,42,.05),
-      0 30px 60px -26px color-mix(in srgb, var(--accent) 40%, rgba(15,23,42,.22));
+      0 32px 64px -28px color-mix(in srgb, var(--accent) 38%, rgba(15,23,42,.22));
   }
 
+  .app-top{display:flex;align-items:center;gap:14px;margin-bottom:18px}
   .icon{
-    width:48px;height:48px;
+    width:52px;height:52px;flex:none;
     display:grid;place-items:center;
-    border-radius:15px;
+    border-radius:16px;
     color:var(--accent);
-    background:linear-gradient(180deg,rgba(255,255,255,.95),color-mix(in srgb,var(--accent) 9%,#fff));
+    background:linear-gradient(180deg,rgba(255,255,255,.96),color-mix(in srgb,var(--accent) 10%,#fff));
     border:1px solid color-mix(in srgb, var(--accent) 22%, transparent);
     box-shadow:
       inset 0 1px 0 #fff,
-      0 8px 18px -10px color-mix(in srgb, var(--accent) 65%, transparent);
-    transition:transform .45s cubic-bezier(.2,.7,.2,1),box-shadow .45s;
-    transform:translateZ(24px);
+      0 10px 20px -12px color-mix(in srgb, var(--accent) 70%, transparent);
+    transform:translateZ(22px);
+    transition:transform .45s cubic-bezier(.2,.7,.2,1);
   }
-  .card:hover .icon{
-    transform:translateZ(34px) scale(1.06);
-    box-shadow:
-      inset 0 1px 0 #fff,
-      0 12px 24px -10px color-mix(in srgb, var(--accent) 70%, transparent);
-  }
-  .icon svg{width:24px;height:24px;fill:var(--accent)}
-  .icon--logo{padding:3px;background:#0a0a11;overflow:hidden}
+  a.app:hover .icon{transform:translateZ(30px) scale(1.05)}
+  .icon svg{width:25px;height:25px;fill:var(--accent)}
+  .icon--logo{padding:4px;background:#0a0a11;overflow:hidden}
   .icon--logo img{width:100%;height:100%;border-radius:12px;object-fit:cover}
-  .icon--letter{
-    font-size:21px;font-weight:700;line-height:1;
-    color:var(--accent);
-    letter-spacing:-.02em;
-    user-select:none;
-  }
+  .icon--letter{font-size:22px;font-weight:700;line-height:1;letter-spacing:-.02em;user-select:none}
 
-  .label{
-    font-size:17px;font-weight:600;letter-spacing:.01em;
-    transform:translateZ(16px);
-  }
-  .hint{
-    font-size:12px;color:#8896ab;letter-spacing:.04em;margin-top:-6px;
+  .name{font-size:19px;font-weight:650;letter-spacing:-.01em;line-height:1.2}
+  .tag{margin-top:4px;font-size:12px;color:var(--accent);letter-spacing:.02em;font-weight:600}
+
+  .desc{
+    margin:0 0 16px;font-size:13.5px;line-height:1.75;color:#5b6b82;
     transform:translateZ(12px);
   }
-  .arrow{
-    margin-top:2px;font-size:10.5px;color:var(--accent);
-    letter-spacing:.2em;text-transform:uppercase;
-    opacity:0;transform:translateY(-4px);transition:.35s;
+
+  .features{list-style:none;margin:0 0 20px;padding:0;display:grid;gap:7px}
+  .features li{
+    display:flex;gap:9px;font-size:12.5px;color:#64748b;line-height:1.5;
   }
-  .card:hover .arrow{opacity:1;transform:translateY(0)}
+  .features li::before{
+    content:"";flex:none;width:5px;height:5px;border-radius:50%;
+    margin-top:7px;background:var(--accent);opacity:.75;
+  }
+
+  .app-foot{
+    margin-top:auto;display:flex;align-items:center;justify-content:space-between;
+    padding-top:16px;border-top:1px solid rgba(15,23,42,.06);
+  }
+  .platform{
+    font-size:11px;letter-spacing:.06em;color:#8896ab;
+    padding:4px 9px;border-radius:8px;
+    background:rgba(15,23,42,.035);
+  }
+  .go{
+    font-size:11.5px;font-weight:600;color:var(--accent);
+    display:inline-flex;align-items:center;gap:5px;
+  }
+  .go svg{width:13px;height:13px;fill:currentColor}
+  .gh{width:14px;height:14px;fill:currentColor;vertical-align:middle}
+  a.go{text-decoration:none}
+  .links{display:flex;align-items:center;gap:14px}
+  .src{font-size:11.5px;color:#8896ab;text-decoration:none;letter-spacing:.02em;display:inline-flex;align-items:center;gap:5px}
+  .src .gh{width:14px;height:14px}
+  .src:hover{color:var(--accent)}
+  .soon{
+    font-size:11.5px;color:#a1adbf;letter-spacing:.04em;
+  }
 
   @keyframes rise{
-    from{
-      opacity:0;
-      transform:translateY(34px) rotateX(14deg) scale(.97);
-      filter:blur(10px);
-    }
-    to{
-      opacity:1;
-      transform:translateY(0) rotateX(0) scale(1);
-      filter:blur(0);
-    }
+    from{opacity:0;transform:translateY(34px) rotateX(14deg) scale(.97);filter:blur(10px)}
+    to{opacity:1;transform:translateY(0) rotateX(0) scale(1);filter:blur(0)}
   }
 
   footer{
-    position:fixed;left:0;right:0;bottom:18px;z-index:2;
+    position:relative;z-index:2;
     text-align:center;font-size:10.5px;letter-spacing:.24em;
     color:#a9b4c4;text-transform:uppercase;
+    padding:12px 24px 28px;
   }
+  footer a{color:#8b95a8;text-decoration:none}
+  footer a:hover{color:#6366f1}
 
-  @media (max-width:900px){
-    .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+  @media (max-width:1100px){
+    .apps{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;max-width:760px;perspective:none}
+    .app{padding:26px 22px 20px}
   }
-
   @media (max-width:640px){
-    main{gap:36px;padding:56px 18px 80px}
-    .cards{grid-template-columns:1fr;gap:12px;perspective:none}
-    .card{flex-direction:row;padding:16px 20px;gap:15px}
-    .card .hint,.card .arrow{display:none}
-    .label{font-size:16px}
-    .card:hover{transform:translateY(-3px) scale(1.005)}
+    main{padding:52px 18px 80px;gap:34px}
+    .apps{grid-template-columns:1fr;max-width:520px}
   }
-
   @media (prefers-reduced-motion:reduce){
     *,*::before,*::after{animation:none!important;transition:none!important}
     .fog{display:none}
@@ -273,62 +272,120 @@
 
 <main>
   <header>
-    <div class="badge">Entry Point</div>
-    <h1>QYDER <em>PORTAL</em></h1>
-    <p class="sub">选择你的入口</p>
+    <h1><span class="qy">QY</span> <em>Build</em></h1>
   </header>
 
-  <!-- 四个入口，改 href 即可 -->
-  <nav class="cards">
-    <a class="card" style="--accent:#6366f1" href="https://github.com/Justin-QY" target="_blank" rel="noopener">
-      <span class="icon">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .297c-6.63 0-12 5.373-12 12c0 5.303 3.438 9.8 8.205 11.385c.6.113.82-.258.82-.577c0-.285-.01-1.04-.015-2.04c-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729c1.205.084 1.838 1.236 1.838 1.236c1.07 1.835 2.809 1.305 3.495.998c.108-.776.417-1.305.76-1.605c-2.665-.3-5.466-1.332-5.466-5.93c0-1.31.465-2.38 1.235-3.22c-.135-.303-.54-1.523.105-3.176c0 0 1.005-.322 3.3 1.23c.96-.267 1.98-.399 3-.405c1.02.006 2.04.138 3 .405c2.28-1.552 3.285-1.23 3.285-1.23c.645 1.653.24 2.873.12 3.176c.765.84 1.23 1.91 1.23 3.22c0 4.61-2.805 5.625-5.475 5.92c.42.36.81 1.096.81 2.22c0 1.606-.015 2.896-.015 3.286c0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>
-      </span>
-      <span class="label">GitHub</span>
-      <span class="arrow">Open</span>
+  <section class="apps">
+    <a class="app" style="--accent:#8b5cf6" href="https://github.com/Justin-QY/QYmusic" target="_blank" rel="noopener">
+      <div class="app-top">
+        <span class="icon icon--logo" style="background:#fff"><img src="/qy-music-icon.png" alt="QY MUSIC"></span>
+        <div>
+          <div class="name">QY MUSIC</div>
+          <div class="tag">三个曲库 · 一个播放器</div>
+        </div>
+      </div>
+      <p class="desc">网易云、QQ 音乐、酷狗音乐一站切换。搜索、榜单、歌单、无损音质、滚动歌词与云端同步，都收进一个干净的界面。</p>
+      <ul class="features">
+        <li>三大曲库随时切换，歌单与收藏互通</li>
+        <li>无损音质、逐字歌词、睡眠定时</li>
+        <li>云端账号同步，下载与播放历史本地保存</li>
+      </ul>
+      <div class="app-foot">
+        <span class="platform">Android · Windows</span>
+        <span class="go"><svg class="gh" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>GitHub
+          <svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+      </div>
     </a>
 
-    <a class="card" style="--accent:#8b5cf6" href="/qymusic/">
-      <span class="icon icon--logo">
-        <img src="/qymusic/logo.png" alt="QY MUSIC">
-      </span>
-      <span class="label">QY MUSIC</span>
-      <span class="hint">三个曲库 · 一个播放器</span>
-      <span class="arrow">Open</span>
+    <a class="app" style="--accent:#0ea5e9" href="https://github.com/Justin-QY/QY-Font" target="_blank" rel="noopener">
+      <div class="app-top">
+        <span class="icon icon--letter">Aa</span>
+        <div>
+          <div class="name">QY FONT</div>
+          <div class="tag">Windows 本地字体管理</div>
+        </div>
+      </div>
+      <p class="desc">把电脑里的字体管起来：扫描已安装字体，预览字形与字符集，一键安装、卸载和备份，再也不用翻系统设置。</p>
+      <ul class="features">
+        <li>扫描本机字体，按分类快速筛选</li>
+        <li>字体预览、对比与自定义试排文字</li>
+        <li>批量安装 / 卸载 / 备份字体文件</li>
+      </ul>
+      <div class="app-foot">
+        <span class="platform">Windows</span>
+        <span class="go"><svg class="gh" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>GitHub
+          <svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+      </div>
     </a>
 
-    <a class="card" style="--accent:#fb923c" href="https://dash.cloudflare.com/" target="_blank" rel="noopener">
-      <span class="icon">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16.509 16.845c.147-.507.09-.971-.155-1.316c-.225-.316-.605-.499-1.062-.52l-8.66-.113a.16.16 0 0 1-.133-.07a.2.2 0 0 1-.02-.156a.24.24 0 0 1 .203-.156l8.736-.113c1.035-.049 2.16-.886 2.554-1.913l.499-1.302a.27.27 0 0 0 .014-.168a5.689 5.689 0 0 0-10.937-.584a2.58 2.58 0 0 0-1.794-.498a2.56 2.56 0 0 0-2.223 3.18A3.634 3.634 0 0 0 0 16.751q.002.264.035.527a.174.174 0 0 0 .17.148h15.98a.22.22 0 0 0 .204-.155zm2.757-5.564c-.077 0-.161 0-.239.011c-.056 0-.105.042-.127.098l-.337 1.174c-.148.507-.092.971.154 1.317c.225.316.605.498 1.062.52l1.844.113c.056 0 .105.026.133.07a.2.2 0 0 1 .021.156a.24.24 0 0 1-.204.156l-1.92.112c-1.042.049-2.159.887-2.553 1.914l-.141.358c-.028.072.021.142.099.142h6.597a.174.174 0 0 0 .17-.126a5 5 0 0 0 .175-1.28a4.74 4.74 0 0 0-4.734-4.727"/></svg>
-      </span>
-      <span class="label">Cloudflare</span>
-      <span class="arrow">Open</span>
+    <a class="app" style="--accent:#f97316" href="https://github.com/Justin-QY/QY-Movie" target="_blank" rel="noopener">
+      <div class="app-top">
+        <span class="icon">
+          <svg viewBox="0 0 24 24"><path d="M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-6l2.4 3H15l-2.4-3H11.4L9 20H7.6l2.4-3H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1m1 2v9h14V6z"/><path d="M10 8.2 14.2 10 10 11.8z"/></svg>
+        </span>
+        <div>
+          <div class="name">QY MOVIE</div>
+          <div class="tag">影视聚合播放</div>
+        </div>
+      </div>
+      <p class="desc">聚合多个影视资源站点，一个应用完成搜索、选源与在线播放，追剧进度和收藏统一管理。</p>
+      <ul class="features">
+        <li>多源聚合搜索，自动匹配可用线路</li>
+        <li>在线播放，支持清晰度切换与投屏</li>
+        <li>收藏追剧，播放记录自动同步</li>
+      </ul>
+      <div class="app-foot">
+        <span class="platform">Android · TV</span>
+        <span class="go"><svg class="gh" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>GitHub
+          <svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+      </div>
     </a>
 
-    <a class="card" style="--accent:#38bdf8" href="https://linux.do/" target="_blank" rel="noopener">
-      <span class="icon">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17 12V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v14l4-4h10a1 1 0 0 0 1-1m4-6h-2v9H6v2a1 1 0 0 0 1 1h11l4 4V7a1 1 0 0 0-1-1"/></svg>
-      </span>
-      <span class="label">LinuxDo</span>
-      <span class="arrow">Open</span>
-    </a>
-  </nav>
+    <div class="app" style="--accent:#3b6cf6">
+      <div class="app-top">
+        <span class="icon">
+          <svg viewBox="0 0 24 24"><path d="M4 3h16a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1m1 2v4h14V5zM5 11v4h4v-4zm6 0v4h4v-4zm6 0v4h2v-4zM5 17v2h4v-2zm6 0v2h4v-2zm6 0v2h2v-2z"/></svg>
+        </span>
+        <div>
+          <div class="name">TTQD</div>
+          <div class="tag">天天采配清单 · PDF 转 Excel</div>
+        </div>
+      </div>
+      <p class="desc">网页版采配清单工具：上传 PDF 自动识别表格，一键导出 Excel，省去手工录入，打开浏览器就能用。</p>
+      <ul class="features">
+        <li>上传 PDF，自动识别表格与字段</li>
+        <li>一键导出 Excel，保留原始行列结构</li>
+        <li>无需安装，电脑和手机浏览器都能用</li>
+      </ul>
+      <div class="app-foot">
+        <span class="platform">Web · 在线</span>
+        <span class="links">
+          <a class="src" href="https://github.com/Justin-QY/tiantian-caipei-pdf2excel-web" target="_blank" rel="noopener"><svg class="gh" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>GitHub</a>
+          <a class="go" href="/ttqd/">打开应用
+            <svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </a>
+        </span>
+      </div>
+    </div>
+  </section>
 </main>
 
-<footer>QYDER · 2026</footer>
+<footer>QYDER · 2026 · <a href="https://github.com/Justin-QY" target="_blank" rel="noopener"><svg class="gh" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>GitHub</a></footer>
 
 <script>
 (function () {
   var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  /* 3D 翻页跟随 */
-  document.querySelectorAll(".card").forEach(function (card) {
+  document.querySelectorAll(".app").forEach(function (card) {
     card.addEventListener("pointermove", function (e) {
       var r = card.getBoundingClientRect();
       var px = (e.clientX - r.left) / r.width - 0.5;
       var py = (e.clientY - r.top) / r.height - 0.5;
-      card.style.setProperty("--ry", (px * 13).toFixed(2) + "deg");
-      card.style.setProperty("--rx", (-py * 13).toFixed(2) + "deg");
+      card.style.setProperty("--ry", (px * 10).toFixed(2) + "deg");
+      card.style.setProperty("--rx", (-py * 10).toFixed(2) + "deg");
       card.style.setProperty("--mx", ((e.clientX - r.left) / r.width * 100) + "%");
       card.style.setProperty("--my", ((e.clientY - r.top) / r.height * 100) + "%");
     });
@@ -338,7 +395,6 @@
     });
   });
 
-  /* 背景粒子雾 */
   var canvas = document.getElementById("fx");
   var ctx = canvas.getContext("2d");
   var pts = [], w = 0, h = 0, dpr = Math.min(window.devicePixelRatio || 1, 2);
