@@ -42,20 +42,20 @@
 ## 目录结构
 
 ```
-music-killer-android/    Android 客户端（Kotlin）
-music-killer-desktop/    Windows 桌面端（Rust + egui）
-music-killer-java/       服务端（Maven 多模块）
-qplayer-plugins/         播放器插件参考实现
-site/                    官网源码
-deploy/                  Docker 部署文件
-apk/                     Release APK 存放目录（产物不入库）
+qy-music-android/    Android 客户端（Kotlin）
+qy-music-desktop/    Windows 桌面端（Rust + egui）
+qy-music-server/     服务端（Maven 多模块）
+qplayer-plugins/     播放器插件参考实现
+site/                官网源码
+deploy/              Docker 部署文件
+apk/                 Release APK 存放目录（产物不入库）
 ```
 
 各端说明：
 
-- Android：[`music-killer-android/README.md`](music-killer-android/README.md)
-- Windows：[`music-killer-desktop/README.md`](music-killer-desktop/README.md)
-- 服务端：`music-killer-java/`，部署见 `deploy/`
+- Android：`qy-music-android/`（源码镜像，开发目录见工作区说明）
+- Windows：[`qy-music-desktop/README.md`](qy-music-desktop/README.md)
+- 服务端：`qy-music-server/`，部署见 `deploy/`
 
 ---
 
@@ -64,7 +64,7 @@ apk/                     Release APK 存放目录（产物不入库）
 环境：JDK 17、Android SDK（compileSdk 36）、Gradle 8.13。
 
 ```bash
-cd music-killer-android
+cd qy-music-android
 ./gradlew assembleRelease
 ```
 
@@ -95,7 +95,7 @@ Android 客户端内置更新时优先请求自有服务器，失败会自动切
 ## 服务端部署
 
 ```bash
-cd music-killer-java
+cd qy-music-server
 mvn -Pprod -DskipTests package
 
 # 或使用 Docker
@@ -111,18 +111,18 @@ chmod +x deploy.sh
 ```yaml
 api:
   auth:
-    salt: MusicKillerNativeSalt   # 客户端签名盐，需与客户端一致
+    salt: QYMusicNativeSalt   # 客户端签名盐，需与客户端一致
 
 app:
   min-version-code: 0             # 0 = 不强制更新，更新为可选
   update:
-    dir: /opt/music-killer/update # update.json 与 apk 所在目录
+    dir: /opt/qy-music/update # update.json 与 apk 所在目录
 ```
 
 更新目录结构：
 
 ```
-/opt/music-killer/update/
+/opt/qy-music/update/
 ├── update.json
 └── qy-music-1.0.0.apk
 ```
@@ -176,7 +176,7 @@ app:
 
 本项目在实现过程中参考并使用了以下开源项目与技术：
 
-- [music-killer](https://github.com/guang518/music-killer)（Apache-2.0）：服务端与客户端的基础结构
+- [music-killer](https://github.com/guang518/music-killer)（Apache-2.0）：上游基础项目，项目名沿用其原名，与本项目现在的 QY MUSIC 命名无关
 - [LX Music 落雪音乐](https://github.com/lyswhut/lx-music-desktop)：音源脚本运行机制与脚本生态
 - [ChKSz API](https://api.chksz.com)：可选第三方音乐解析接口
 - [drakeet / drake 系列](https://github.com/liangjingkanji)：Net、BRV、Tooltip、Engine

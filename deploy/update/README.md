@@ -24,14 +24,14 @@
 
 ```bash
 # 1. 上传 APK
-scp QY-MUSIC-1.5.apk root@<server>:/opt/music-killer/update/qy-music-1.5.apk
+scp QY-MUSIC-1.5.apk root@<server>:/opt/qy-music/update/qy-music-1.5.apk
 
 # 2. 生成 MD5 / 大小
-md5sum /opt/music-killer/update/qy-music-1.5.apk
-stat -c%s /opt/music-killer/update/qy-music-1.5.apk
+md5sum /opt/qy-music/update/qy-music-1.5.apk
+stat -c%s /opt/qy-music/update/qy-music-1.5.apk
 
 # 3. 修改 update.json（versionCode 必须大于当前线上版本）
-vi /opt/music-killer/update/update.json
+vi /opt/qy-music/update/update.json
 ```
 
 客户端启动时会在后台检查（6 小时一次），设置页也有「检查更新」可手动触发。

@@ -6,7 +6,7 @@
 *.md
 
 # 与后端镜像无关的模块
-music-killer-android
+qy-music-android
 screenshots
 
 # 构建产物（容器内会重新编译）

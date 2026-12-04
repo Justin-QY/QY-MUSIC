@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 #
-# Music Killer 后端镜像（多阶段构建）
+# QY MUSIC 后端镜像（多阶段构建）
 #
 # 使用方式（在仓库根目录或 deploy 目录下，见 docker-compose.yml）：
 #   docker compose -f deploy/docker-compose.yml up -d --build
@@ -14,16 +14,16 @@ FROM maven:3.9-eclipse-temurin-17 AS builder
 WORKDIR /src
 
 # 先只拷贝 pom，单独下载依赖，利用 Docker 层缓存加速后续重建
-COPY music-killer-java/pom.xml ./
-COPY music-killer-java/music-killer-common/pom.xml music-killer-common/
-COPY music-killer-java/music-killer-pojo/pom.xml music-killer-pojo/
-COPY music-killer-java/music-killer-server/pom.xml music-killer-server/
+COPY qy-music-server/pom.xml ./
+COPY qy-music-server/qy-music-common/pom.xml qy-music-common/
+COPY qy-music-server/qy-music-pojo/pom.xml qy-music-pojo/
+COPY qy-music-server/qy-music-server/pom.xml qy-music-server/
 RUN mvn -B -Pprod -DskipTests dependency:go-offline || true
 
 # 再拷贝源码并打包
-COPY music-killer-java/ ./
+COPY qy-music-server/ ./
 RUN mvn -B -Pprod -DskipTests package \
-    && cp music-killer-server/target/music-killer-server-*.jar /src/app.jar
+    && cp qy-music-server/target/qy-music-server-*.jar /src/app.jar
 
 # ---------------------------------------------------------------- 运行阶段
 FROM eclipse-temurin:17-jre

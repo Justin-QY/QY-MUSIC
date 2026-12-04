@@ -1,12 +1,12 @@
 # Java 构建输出
-music-killer-java/**/target/
+qy-music-server/**/target/
 
 # Android 构建输出
-music-killer-android/**/build/
-music-killer-android/.gradle/
-music-killer-android/app/.cxx/
-music-killer-android/local.properties
-music-killer-android/.idea/
+qy-music-android/**/build/
+qy-music-android/.gradle/
+qy-music-android/app/.cxx/
+qy-music-android/local.properties
+qy-music-android/.idea/
 
 # 系统文件
 .DS_Store
@@ -18,9 +18,9 @@ deploy/update/*.json
 
 # 本地密钥与部署私密配置
 deploy/.env
-music-killer-android/keystore.properties
+qy-music-android/keystore.properties
 keystore.properties
-music-killer-android/.idea/
+qy-music-android/.idea/
 
 # �ֿⲻ�ٴ�� APK��ͳһ�� GitHub Release
 apk/*.apk

@@ -1,9 +1,9 @@
-﻿name: music-killer
+name: qy-music
 
 services:
   mysql:
     image: mysql:8.0
-    container_name: mk-mysql
+    container_name: qy-music-mysql
     command:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_general_ci
@@ -22,12 +22,12 @@ services:
       timeout: 5s
       retries: 30
     networks:
-      - mk-net
+      - qy-music-net
     restart: unless-stopped
 
   redis:
     image: redis:7-alpine
-    container_name: mk-redis
+    container_name: qy-music-redis
     command: ["redis-server", "--save", "", "--appendonly", "no"]
     environment:
       TZ: Asia/Shanghai
@@ -37,7 +37,7 @@ services:
       timeout: 3s
       retries: 20
     networks:
-      - mk-net
+      - qy-music-net
     restart: unless-stopped
 
   backend:
@@ -45,13 +45,13 @@ services:
       # 构建上下文是仓库根目录，Dockerfile 在 deploy/ 下
       context: ..
       dockerfile: deploy/Dockerfile
-    image: music-killer-backend:latest
-    container_name: mk-backend
+    image: qy-music-backend:latest
+    container_name: qy-music-backend
     volumes:
       # 外部音源脚本目录：放同名 .js 即可热替换 jar 内置脚本，改完调 POST /lx/reload 生效
-      - ./lx:/opt/music-killer/lx
+      - ./lx:/opt/qy-music/lx
       # App 在线更新：update.json + apk
-      - ./update:/opt/music-killer/update:ro
+      - ./update:/opt/qy-music/update:ro
     ports:
       - "8002:8002"
     environment:
@@ -64,12 +64,12 @@ services:
       redis:
         condition: service_healthy
     networks:
-      - mk-net
+      - qy-music-net
     restart: unless-stopped
 
 networks:
-  mk-net:
-    name: mk-net
+  qy-music-net:
+    name: qy-music-net
 
 volumes:
   mk-mysql-data:

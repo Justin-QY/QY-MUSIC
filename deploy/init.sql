@@ -1,4 +1,4 @@
--- Music Killer 数据库初始化脚本
+-- QY MUSIC 数据库初始化脚本
 -- 由 MySQL 容器在「数据卷为空」时自动执行（见 docker-compose.yml 的 initdb 挂载）
 -- 库名 drny，与 application-dev.yml / application-prod.yml 保持一致
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Music Killer 一键部署脚本
+# QY MUSIC 一键部署脚本
 #
 # 用法：
 #   ./deploy.sh            # 构建并启动（首次部署 / 更新都适用）
@@ -39,12 +39,12 @@ wait_backend() {
   log "等待后端启动（最多 180 秒）..."
   local i
   for i in $(seq 1 90); do
-    if docker logs mk-backend 2>&1 | grep -q "Started QYMusicApplication"; then
+    if docker logs qy-music-backend 2>&1 | grep -q "Started QYMusicApplication"; then
       log "后端已启动，耗时约 $((i * 2)) 秒"
       return 0
     fi
-    if ! docker ps --format '{{.Names}}' | grep -q '^mk-backend$'; then
-      die "mk-backend 容器已退出，请执行 ./deploy.sh logs 查看原因"
+    if ! docker ps --format '{{.Names}}' | grep -q '^qy-music-backend$'; then
+      die "qy-music-backend 容器已退出，请执行 ./deploy.sh logs 查看原因"
     fi
     sleep 2
   done
@@ -82,7 +82,7 @@ case "${1:-up}" in
   down)
     need_docker
     $COMPOSE down
-    log "已删除容器，数据库数据卷 mk-mysql-data 仍保留"
+    log "已删除容器，数据库数据卷仍保留"
     ;;
   destroy)
     need_docker
