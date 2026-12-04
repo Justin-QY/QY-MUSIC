@@ -1574,27 +1574,7 @@ impl App {
                     .inner_margin(egui::Margin::symmetric(14, 20)),
             )
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    let (logo, _) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::hover());
-                    ui.painter()
-                        .rect_filled(logo, egui::CornerRadius::same(11), p.accent);
-                    theme::paint_icon(
-                        ui.painter(),
-                        Rect::from_center_size(logo.center(), Vec2::splat(22.0)),
-                        Icon::Lyrics,
-                        Color32::WHITE,
-                    );
-                    ui.add_space(2.0);
-                    ui.vertical(|ui| {
-                        ui.label(theme::title_rich("QY MUSIC", 18.5).color(p.text));
-                        ui.label(
-                            RichText::new("桌面音乐播放器")
-                                .size(10.5)
-                                .color(p.weak),
-                        );
-                    });
-                });
-                ui.add_space(28.0);
+                ui.add_space(10.0);
                 ui.label(
                     RichText::new("浏览")
                         .size(10.5)
