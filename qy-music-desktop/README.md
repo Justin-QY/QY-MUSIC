@@ -2,7 +2,7 @@
 
 使用 **Rust + egui** 实现的 Windows 桌面音乐客户端，复用 QY MUSIC 服务端（`https://api.qyder.com`）。
 
-> 本目录是 [QYmusic](https://github.com/Justin-QY/QYmusic) 仓库的桌面端子项目：
+> 本目录是 [QY-MUSIC](https://github.com/Justin-QY/QY-MUSIC) 仓库的桌面端子项目：
 > Android 客户端在 `qy-music-android/`，服务端在 `qy-music-server/`。
 > 桌面端可以单独构建，不依赖其它子项目。
 >

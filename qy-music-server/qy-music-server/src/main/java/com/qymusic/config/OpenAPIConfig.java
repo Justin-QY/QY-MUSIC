@@ -26,7 +26,7 @@ public class OpenAPIConfig {
                                 .url("https://www.apache.org/licenses/LICENSE-2.0"))
                 ).externalDocs(new ExternalDocumentation()
                         .description("文档说明")
-                        .url("https://github.com/Justin-QY/QYmusic"));
+                        .url("https://github.com/Justin-QY/QY-MUSIC"));
     }
 
 }

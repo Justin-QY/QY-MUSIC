@@ -57,7 +57,7 @@ apk/                 Release APK 存放目录（产物不入库）
 - Windows：[`qy-music-desktop/README.md`](qy-music-desktop/README.md)
 - 服务端：`qy-music-server/`，部署见 `deploy/`
 
-> 三端源码统一在 `Justin-QY/QYmusic`；原桌面端独立仓库 `Justin-QY/qymusic-desktop` 已停止维护。
+> 三端源码统一在 `Justin-QY/QY-MUSIC`；原桌面端独立仓库 `Justin-QY/qymusic-desktop` 已停止维护。
 
 ---
 
@@ -86,7 +86,7 @@ keyPassword=******
 ## 下载
 
 - **官网**：<https://yy.qyder.com/>
-- **GitHub Releases**：<https://github.com/Justin-QY/QYmusic/releases>
+- **GitHub Releases**：<https://github.com/Justin-QY/QY-MUSIC/releases>
 - **更新信息**：`https://api.qyder.com/app/update.json`
 
 Android 客户端内置更新时优先请求自有服务器，失败会自动切换到 GitHub Release。
@@ -165,7 +165,7 @@ app:
 
 ## 版本记录
 
-完整版本记录见 [GitHub Releases](https://github.com/Justin-QY/QYmusic/releases)。
+完整版本记录见 [GitHub Releases](https://github.com/Justin-QY/QY-MUSIC/releases)。
 
 | 平台 | 当前版本 |
 |---|---|
