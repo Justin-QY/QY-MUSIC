@@ -4374,6 +4374,20 @@ fn search_tag(ui: &mut egui::Ui, text: &str, color: Color32) -> TagAction {
     TagAction::None
 }
 
+/// 窗口图标：内嵌 assets/icon.png，任务栏、Alt+Tab 和窗口角标都用这张图。
+fn window_icon() -> std::sync::Arc<egui::IconData> {
+    let bytes = include_bytes!("../assets/icon.png");
+    let image = image::load_from_memory(bytes)
+        .expect("内置窗口图标解码失败")
+        .to_rgba8();
+    let (width, height) = image.dimensions();
+    std::sync::Arc::new(egui::IconData {
+        rgba: image.into_raw(),
+        width,
+        height,
+    })
+}
+
 fn main() -> eframe::Result<()> {
     // 网页登录子进程模式：本进程只负责打开 WebView2 登录窗口。
     #[cfg(windows)]
@@ -4386,6 +4400,7 @@ fn main() -> eframe::Result<()> {
     }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
+            .with_icon(window_icon())
             .with_inner_size([1280.0, 840.0])
             .with_min_inner_size([1000.0, 660.0])
             .with_title("QY MUSIC 桌面版")
