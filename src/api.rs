@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -14,6 +14,37 @@ pub const BASE_API: &str = "https://api.qyder.com";
 /// 与 Android 客户端一致的接口签名
 const SALT: &str = "QYMusicNativeSalt";
 const CLIENT_VERSION: &str = "85";
+
+/// 落雪测试用的样例关键字，三个平台共用。
+const LX_TEST_KEYWORD: &str = "周杰伦";
+/// 落雪测试每个平台取样的歌曲数。
+pub const LX_TEST_SAMPLES: usize = 5;
+
+/// 单个平台的落雪测试结果，供设置页在音源行右侧展示。
+#[derive(Clone, Debug)]
+pub struct LxTestItem {
+    /// 平台标识：wy / qq / kg
+    pub platform: String,
+    /// 展示用平台名：网易云 / QQ / 酷狗
+    pub label: String,
+    /// 成功取到播放地址的歌曲数
+    pub ok: usize,
+    /// 实际参与测试的歌曲数（搜索无结果时为 0）
+    pub total: usize,
+    pub elapsed_ms: u64,
+    /// 首个失败原因，全部成功时为空
+    pub note: String,
+    /// 本次测试中各脚本的命中次数：脚本 id → 成功解析的歌曲数
+    pub hits: HashMap<String, usize>,
+}
+
+fn platform_label(source: &str) -> &'static str {
+    match source {
+        "qq" => "QQ",
+        "kg" => "酷狗",
+        _ => "网易云",
+    }
+}
 
 #[derive(Clone)]
 pub struct Api {
@@ -457,36 +488,68 @@ impl Api {
         .await
     }
 
-    /// 端到端测试落雪引擎：先搜一首样例歌曲，再强制只走 LX 解析（native=0），
-    /// 能拿到播放地址才算通过。返回可直接展示的结果描述。
-    pub async fn lx_test(&self, quality: &str) -> Result<String, String> {
+    /// 端到端测试落雪引擎在单个平台上的可用性：搜索 [`LX_TEST_SAMPLES`] 首样例歌曲，
+    /// 逐首强制只走 LX 解析（native=0），统计能拿到播放地址的数量。
+    /// 单首失败只记录首个错误，不影响其余歌曲，方便展示「4/5」这样的结果。
+    pub async fn lx_test_platform(
+        &self,
+        source: &str,
+        quality: &str,
+        qq_cookie: &str,
+        kg_cookie: &str,
+    ) -> LxTestItem {
         let started = std::time::Instant::now();
-        let page = self.search("wy", "周杰伦 晴天", 1, 3).await?;
-        let song = page
-            .data
-            .first()
-            .ok_or_else(|| "测试曲目搜索无结果".to_string())?;
-        let info = self.play_info(song, quality, "", "", false, true).await?;
-        let url = info.url.trim();
-        if url.is_empty() {
-            return Err("落雪脚本没有返回播放地址".to_string());
+        let mut ok = 0usize;
+        let mut total = 0usize;
+        let mut note = String::new();
+        let mut hits: HashMap<String, usize> = HashMap::new();
+        match self
+            .search(source, LX_TEST_KEYWORD, 1, LX_TEST_SAMPLES as i64)
+            .await
+        {
+            Ok(page) => {
+                if page.data.is_empty() {
+                    note = "搜索无结果".to_string();
+                }
+                for song in page.data.iter().take(LX_TEST_SAMPLES) {
+                    total += 1;
+                    match self
+                        .play_info(song, quality, qq_cookie, kg_cookie, false, true)
+                        .await
+                    {
+                        Ok(info) if !info.url.trim().is_empty() => {
+                            ok += 1;
+                            // 服务端会返回 "lx:<脚本id>"，据此统计每个脚本的命中数
+                            if let Some(id) = info.source.trim().strip_prefix("lx:") {
+                                if !id.trim().is_empty() {
+                                    *hits.entry(id.trim().to_string()).or_insert(0) += 1;
+                                }
+                            }
+                        }
+                        Ok(_) => {
+                            if note.is_empty() {
+                                note = "落雪没有返回播放地址".to_string();
+                            }
+                        }
+                        Err(e) => {
+                            if note.is_empty() {
+                                note = e;
+                            }
+                        }
+                    }
+                }
+            }
+            Err(e) => note = format!("搜索失败：{e}"),
         }
-        let host = reqwest::Url::parse(url)
-            .ok()
-            .and_then(|u| u.host_str().map(|h| h.to_string()))
-            .unwrap_or_else(|| "未知域名".to_string());
-        let source = if info.source.trim().is_empty() {
-            "来源未知".to_string()
-        } else {
-            info.source.trim().to_string()
-        };
-        Ok(format!(
-            "「{}」解析成功 · {}ms · {} · {}",
-            song.name,
-            started.elapsed().as_millis(),
-            source,
-            host
-        ))
+        LxTestItem {
+            platform: source.to_string(),
+            label: platform_label(source).to_string(),
+            ok,
+            total,
+            elapsed_ms: started.elapsed().as_millis() as u64,
+            note,
+            hits,
+        }
     }
 
     pub async fn account(&self, platform: &str, cookie: &str) -> Result<Account, String> {

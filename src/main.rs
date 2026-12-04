@@ -124,7 +124,7 @@ enum Msg {
     LxStatus(LxStatus),
     LxScripts(Vec<LxScript>),
     LxToast(String),
-    LxTest(Result<String, String>),
+    LxTest(api::LxTestItem),
     ThirdPartyTest(Result<(), String>),
     SearchFailed,
     Err(String),
@@ -361,8 +361,8 @@ struct App {
     lx_import_name: String,
     lx_import_code: String,
     lx_testing: bool,
-    /// 最近一次落雪测试结果：(是否通过, 描述)。
-    lx_test_note: Option<(bool, String)>,
+    /// 最近一次落雪测试结果，按平台收集（wy / qq / kg）。
+    lx_test_items: Vec<api::LxTestItem>,
     third_party_testing: bool,
     toast: Option<(String, Instant)>,
     last_error: Option<String>,
@@ -439,7 +439,7 @@ impl App {
             lx_import_name: "custom.js".to_string(),
             lx_import_code: String::new(),
             lx_testing: false,
-            lx_test_note: None,
+            lx_test_items: Vec::new(),
             third_party_testing: false,
             toast: None,
             last_error: None,
@@ -990,20 +990,44 @@ impl App {
         });
     }
 
-    /// 「测试」：用样例歌曲强制只走落雪解析一次，确认引擎真的能取到播放地址。
+    /// 「测试」：对网易云 / QQ / 酷狗各取 5 首样例歌曲，强制只走落雪解析一次，
+    /// 结果分别收集后展示在「落雪 LX 脚本」行右侧。
     fn test_lx(&mut self) {
         if self.lx_testing {
             return;
         }
         self.lx_testing = true;
-        self.lx_test_note = None;
+        self.lx_test_items.clear();
         let quality = self.store.quality.clone();
-        let api = self.api.clone();
-        let tx = self.tx.clone();
-        self.rt.spawn(async move {
-            let result = api.lx_test(&quality).await;
-            let _ = tx.send(Msg::LxTest(result));
-        });
+        let qq_cookie = self.store.qq.cookie.clone();
+        let kg_cookie = self.store.kugou.cookie.clone();
+        for platform in ["wy", "qq", "kg"] {
+            let api = self.api.clone();
+            let tx = self.tx.clone();
+            let quality = quality.clone();
+            let qq_cookie = qq_cookie.clone();
+            let kg_cookie = kg_cookie.clone();
+            self.rt.spawn(async move {
+                let item = api
+                    .lx_test_platform(platform, &quality, &qq_cookie, &kg_cookie)
+                    .await;
+                let _ = tx.send(Msg::LxTest(item));
+            });
+        }
+    }
+
+    /// 某脚本在本次测试中各平台的命中情况，按展示顺序返回 (平台, 标签, 命中数, 总数)。
+    fn lx_script_platform_hits(&self, id: &str) -> [(&'static str, &'static str, usize, usize); 3] {
+        [("kg", "酷狗"), ("wy", "网易云"), ("qq", "QQ音源")].map(|(key, label)| {
+            match self
+                .lx_test_items
+                .iter()
+                .find(|item| item.platform == key)
+            {
+                Some(item) => (key, label, item.hits.get(id).copied().unwrap_or(0), item.total),
+                None => (key, label, 0, 0),
+            }
+        })
     }
 
     fn import_lx(&mut self) {
@@ -1508,12 +1532,11 @@ impl App {
                     self.toast(text);
                 }
             }
-            Msg::LxTest(result) => {
-                self.lx_testing = false;
-                self.lx_test_note = Some(match result {
-                    Ok(note) => (true, note),
-                    Err(e) => (false, format!("落雪测试失败：{e}")),
-                });
+            Msg::LxTest(item) => {
+                self.lx_test_items.push(item);
+                if self.lx_test_items.len() >= 3 {
+                    self.lx_testing = false;
+                }
             }
             Msg::ThirdPartyTest(result) => {
                 self.third_party_testing = false;
@@ -1622,17 +1645,6 @@ impl App {
                             .size(10.5)
                             .color(p.weak),
                     );
-                    ui.add_space(2.0);
-                    ui.horizontal(|ui| {
-                        let (dot, _) = ui.allocate_exact_size(Vec2::splat(6.0), Sense::hover());
-                        ui.painter()
-                            .circle_filled(dot.center(), 3.0, ACCENT.gamma_multiply(0.9));
-                        ui.label(
-                            RichText::new("本地播放 · 无后台服务")
-                                .size(10.5)
-                                .color(p.weak),
-                        );
-                    });
                     ui.add_space(8.0);
                     ui.separator();
                 });
@@ -2640,66 +2652,6 @@ impl App {
                     source_changed |= theme::toggle(ui, &mut self.store.lx_source);
                 });
             });
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.label(RichText::new("第三方音源 ChKSz").size(13.5).color(p.text));
-                    ui.label(
-                        RichText::new(if self.store.has_third_party_key() {
-                            "已配置密钥，官方与 LX 都失败时兜底"
-                        } else {
-                            "未配置密钥，填写后才能启用"
-                        })
-                        .size(11.0)
-                        .color(p.weak),
-                    );
-                });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    source_changed |= theme::toggle(ui, &mut self.store.third_party_source);
-                });
-            });
-            // 开启音源或尚未配置密钥时都显示密钥输入框，避免“无密钥无法开启”死锁。
-            if self.store.third_party_source || !self.store.has_third_party_key() {
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    Frame::new()
-                        .fill(p.input)
-                        .corner_radius(9)
-                        .stroke(Stroke::new(1.0_f32, p.stroke))
-                        .inner_margin(egui::Margin::symmetric(8, 4))
-                        .show(ui, |ui| {
-                            let response = ui.add(
-                                egui::TextEdit::singleline(&mut self.store.third_party_key)
-                                    .frame(false)
-                                    .password(true)
-                                    .hint_text("留空使用内置密钥")
-                                    .desired_width(260.0),
-                            );
-                            if response.changed() {
-                                self.save_store();
-                            }
-                        });
-                    if self.third_party_testing {
-                        ui.spinner();
-                    } else if ui.button("测试连接").clicked() {
-                        self.test_third_party();
-                    }
-                });
-            }
-            if source_changed {
-                if self.store.third_party_source && !self.store.has_third_party_key() {
-                    self.store.third_party_source = false;
-                    self.toast("请先填写 ChKSz 密钥");
-                }
-                if !self.store.official_source
-                    && !self.store.lx_source
-                    && !self.store.third_party_source
-                {
-                    self.store.official_source = true;
-                    self.toast("至少保留一个可用音源");
-                }
-                self.save_store();
-            }
 
             ui.add_space(14.0);
             ui.separator();
@@ -2721,7 +2673,7 @@ impl App {
                 ui.label(RichText::new(status).size(11.5).color(p.weak));
                 ui.label(RichText::new("· 服务端脚本只读").size(11.0).color(p.weak));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if self.lx_loading || self.lx_testing {
+                    if self.lx_loading {
                         ui.spinner();
                     }
                     if ui
@@ -2740,7 +2692,9 @@ impl App {
                     }
                     if ui
                         .small_button("测试")
-                        .on_hover_text("用样例歌曲强制只走落雪解析一次，验证能否取到播放地址")
+                        .on_hover_text(
+                            "对网易云 / QQ / 酷狗各测 5 首，仅走落雪解析，结果展示在各脚本卡片右侧",
+                        )
                         .clicked()
                     {
                         self.test_lx();
@@ -2756,17 +2710,6 @@ impl App {
                     }
                 });
             });
-
-            // 测试结果：通过用绿色，失败用强调色，附在标题下方。
-            if let Some((ok, note)) = self.lx_test_note.clone() {
-                ui.add_space(4.0);
-                let color = if ok {
-                    Color32::from_rgb(64, 168, 112)
-                } else {
-                    p.accent
-                };
-                ui.label(RichText::new(note).size(11.5).color(color));
-            }
 
             if self.lx_import_open {
                 ui.add_space(8.0);
@@ -2826,6 +2769,59 @@ impl App {
                                         "内置"
                                     };
                                     ui.label(RichText::new(origin).size(10.5).color(p.weak));
+                                    // 本次测试中该脚本各平台的命中数，显示在「服务器 / 内置」左侧
+                                    if !self.lx_test_items.is_empty() {
+                                        ui.add_space(10.0);
+                                        let parts = self.lx_script_platform_hits(&script.id);
+                                        // right_to_left 布局：反向添加才能按「酷狗 · 网易云 · QQ」从左到右排列
+                                        for (idx, (key, label, hit, total)) in
+                                            parts.iter().rev().enumerate()
+                                        {
+                                            if idx > 0 {
+                                                ui.label(
+                                                    RichText::new("·").size(10.5).color(p.weak),
+                                                );
+                                            }
+                                            let color = if *hit > 0 {
+                                                Color32::from_rgb(64, 168, 112)
+                                            } else {
+                                                p.weak
+                                            };
+                                            let text = if *total == 0 {
+                                                format!("{label} 失败")
+                                            } else {
+                                                format!("{label} {hit}/{total}")
+                                            };
+                                            let tip = match self
+                                                .lx_test_items
+                                                .iter()
+                                                .find(|item| item.platform == *key)
+                                            {
+                                                Some(item) => {
+                                                    let mut t = format!(
+                                                        "{} 解析 {}/{} 成功 · 耗时 {}ms",
+                                                        item.label,
+                                                        item.ok,
+                                                        item.total,
+                                                        item.elapsed_ms
+                                                    );
+                                                    if !item.note.is_empty() {
+                                                        t.push_str(&format!(
+                                                            " · 首个失败：{}",
+                                                            item.note
+                                                        ));
+                                                    }
+                                                    t.push_str(
+                                                        "\n服务端按顺序尝试脚本，0 命中不代表脚本不可用",
+                                                    );
+                                                    t
+                                                }
+                                                None => "尚未测试".to_string(),
+                                            };
+                                            ui.label(RichText::new(text).size(11.0).color(color))
+                                                .on_hover_text(tip);
+                                        }
+                                    }
                                     ui.with_layout(Layout::top_down(Align::LEFT), |ui| {
                                         ui.set_width(ui.available_width());
                                         let title = if script.version.trim().is_empty() {
@@ -2854,6 +2850,70 @@ impl App {
                         });
                     ui.add_space(6.0);
                 }
+            }
+
+            // 第三方音源与落雪脚本无关，放到脚本列表之后，避免把落雪相关设置割裂
+            ui.add_space(14.0);
+            ui.separator();
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(RichText::new("第三方音源 ChKSz").size(13.5).color(p.text));
+                    ui.label(
+                        RichText::new(if self.store.has_third_party_key() {
+                            "已配置密钥，官方与 LX 都失败时兜底"
+                        } else {
+                            "未配置密钥，填写后才能启用"
+                        })
+                        .size(11.0)
+                        .color(p.weak),
+                    );
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    source_changed |= theme::toggle(ui, &mut self.store.third_party_source);
+                });
+            });
+            // 开启音源或尚未配置密钥时都显示密钥输入框，避免“无密钥无法开启”死锁。
+            if self.store.third_party_source || !self.store.has_third_party_key() {
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    Frame::new()
+                        .fill(p.input)
+                        .corner_radius(9)
+                        .stroke(Stroke::new(1.0_f32, p.stroke))
+                        .inner_margin(egui::Margin::symmetric(8, 4))
+                        .show(ui, |ui| {
+                            let response = ui.add(
+                                egui::TextEdit::singleline(&mut self.store.third_party_key)
+                                    .frame(false)
+                                    .password(true)
+                                    .hint_text("留空使用内置密钥")
+                                    .desired_width(260.0),
+                            );
+                            if response.changed() {
+                                self.save_store();
+                            }
+                        });
+                    if self.third_party_testing {
+                        ui.spinner();
+                    } else if ui.button("测试连接").clicked() {
+                        self.test_third_party();
+                    }
+                });
+            }
+            if source_changed {
+                if self.store.third_party_source && !self.store.has_third_party_key() {
+                    self.store.third_party_source = false;
+                    self.toast("请先填写 ChKSz 密钥");
+                }
+                if !self.store.official_source
+                    && !self.store.lx_source
+                    && !self.store.third_party_source
+                {
+                    self.store.official_source = true;
+                    self.toast("至少保留一个可用音源");
+                }
+                self.save_store();
             }
         });
 
