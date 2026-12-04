@@ -5,6 +5,8 @@
 > 本目录是 [QYmusic](https://github.com/Justin-QY/QYmusic) 仓库的桌面端子项目：
 > Android 客户端在 `qy-music-android/`，服务端在 `qy-music-server/`。
 > 桌面端可以单独构建，不依赖其它子项目。
+>
+> 原独立仓库 `Justin-QY/qymusic-desktop` 已停止维护，桌面端只在本仓库更新。
 
 ## 功能
 

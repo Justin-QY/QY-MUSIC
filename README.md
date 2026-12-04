@@ -57,6 +57,8 @@ apk/                 Release APK 存放目录（产物不入库）
 - Windows：[`qy-music-desktop/README.md`](qy-music-desktop/README.md)
 - 服务端：`qy-music-server/`，部署见 `deploy/`
 
+> 三端源码统一在 `Justin-QY/QYmusic`；原桌面端独立仓库 `Justin-QY/qymusic-desktop` 已停止维护。
+
 ---
 
 ## 客户端构建
