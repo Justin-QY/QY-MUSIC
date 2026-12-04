@@ -1,4 +1,13 @@
 /target
+/dist
+
 **/*.rs.bk
 *.pdb
+*.exe
+*.msi
+*.log
+
 .DS_Store
+Thumbs.db
+.idea/
+.vscode/

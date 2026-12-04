@@ -1,20 +1,21 @@
 # QY MUSIC
 
-一个简洁好用的第三方音乐播放器，包含 Android 客户端与服务端，支持网易云 / 酷我双曲库、无损音质、歌词翻译与在线更新。
+一个简洁好用的第三方音乐播放器，包含 Android 客户端、Windows 桌面端与服务端，支持网易云 / QQ 音乐 / 酷狗三曲库、无损音质、歌词与在线更新。
 
 > 仅供个人学习与技术研究使用，请尊重音乐版权，支持正版。
 
-- 客户端：Kotlin（Android，minSdk 24 / targetSdk 36）
+- Android：Kotlin，minSdk 24 / targetSdk 36
+- Windows 桌面：Rust + egui（eframe 0.31）
 - 服务端：Java 17 + Spring Boot 3.5 + MyBatis-Plus + MySQL 8 + Redis 7
-- 当前版本：**1.0.0（versionCode 15）**
+- 当前版本：Android **1.0.43（88）**；桌面 **0.1.0**
 
 ---
 
 ## 功能
 
 ### 曲库与播放
-- **双曲库切换**：设置页可在「网易云 / 酷我」之间切换，首页推荐、排行榜、歌手、歌单、搜索、歌词整体换源
-- **多路播放解析**：洛雪 LX 脚本（服务端内嵌）/ 酷我同名直链 / 第三方聚合接口并行解析，谁先给出可用地址用谁
+- **三曲库切换**：设置页可在「网易云 / QQ 音乐 / 酷狗」之间切换，首页推荐、排行榜、歌手、歌单、搜索、歌词整体换源
+- **多路播放解析**：平台原生音源 / 洛雪 LX 脚本 / 第三方聚合接口按顺序解析，失败自动降级
 - **音质选择**：128k / 192k / 320k / 无损 FLAC / Hi-Res，默认 128k；拿不到所选音质自动降级
 - **移动网络省流量**：开启后使用流量时最高播放 128k
 - 播放队列、循环/单曲循环、后台播放、通知栏 / 锁屏 / 蓝牙控制
@@ -34,7 +35,7 @@
 - 设置页分组：当前配置 / 曲库 / 播放 / 播放音源 / 通用 / 关于与联系
 - 主题：跟随系统 / 浅色 / 深色
 - 一键清除缓存（音频缓存与图片缓存）
-- **强制更新**：服务端下发最低版本，低版本客户端无法继续使用，且服务端不返回任何业务数据
+- **可选更新**：启动自动检查并弹窗，设置页显示红点；服务端 `minVersionCode` 固定为 0，不强制升级
 
 ---
 
@@ -42,9 +43,19 @@
 
 ```
 music-killer-android/    Android 客户端（Kotlin）
+music-killer-desktop/    Windows 桌面端（Rust + egui）
 music-killer-java/       服务端（Maven 多模块）
+qplayer-plugins/         播放器插件参考实现
+site/                    官网源码
 deploy/                  Docker 部署文件
+apk/                     Release APK 存放目录（产物不入库）
 ```
+
+各端说明：
+
+- Android：[`music-killer-android/README.md`](music-killer-android/README.md)
+- Windows：[`music-killer-desktop/README.md`](music-killer-desktop/README.md)
+- 服务端：`music-killer-java/`，部署见 `deploy/`
 
 ---
 
@@ -72,10 +83,12 @@ keyPassword=******
 
 ## 下载
 
-- **主线路**：`http://168.110.9.35:8002/app/qy-music-1.0.1.apk`
-- **备用线路**：[GitHub Releases](https://github.com/Justin-QY/QYmusic/releases)
+- **官网**：<https://yy.qyder.com/>
+- **GitHub Releases**：<https://github.com/Justin-QY/QYmusic/releases>
+- **更新信息**：`https://api.qyder.com/app/update.json`
 
-客户端内置更新时优先使用主线路，失败会自动切换到 GitHub Release 备用地址。
+Android 客户端内置更新时优先请求自有服务器，失败会自动切换到 GitHub Release。
+桌面端目前从 GitHub Releases 手动下载。
 
 ---
 
@@ -101,7 +114,7 @@ api:
     salt: MusicKillerNativeSalt   # 客户端签名盐，需与客户端一致
 
 app:
-  min-version-code: 15            # 强制更新：低于该 versionCode 不返回业务数据
+  min-version-code: 0             # 0 = 不强制更新，更新为可选
   update:
     dir: /opt/music-killer/update # update.json 与 apk 所在目录
 ```
@@ -118,13 +131,13 @@ app:
 
 ```json
 {
-  "versionCode": 15,
-  "versionName": "1.0.0",
-  "url": "/app/qy-music-1.0.0.apk",
-  "size": 14500000,
+  "versionCode": 88,
+  "versionName": "1.0.43",
+  "url": "/app/qy-music-1.0.43.apk",
+  "size": 9053406,
   "md5": "…",
-  "minVersionCode": 15,
-  "force": true,
+  "minVersionCode": 0,
+  "force": false,
   "changelog": "更新说明"
 }
 ```
@@ -135,10 +148,10 @@ app:
 
 | 接口 | 说明 |
 |---|---|
-| `GET /home/data` | 首页数据 |
 | `GET /search/netease` | 网易云搜索 |
-| `GET /search/kuwo` | 酷我搜索 |
-| `GET /kuwo/**` | 酷我曲库（榜单/歌单/歌手/搜索/歌词） |
+| `GET /kg/search` | 酷狗搜索 |
+| `GET /qq/search` | QQ 音乐搜索 |
+| `GET /playlist/recommend` | 推荐歌单（跟随曲库） |
 | `GET /play/info` | 解析播放地址（支持 `bridge`、`source`） |
 | `GET /lyric/{id}?translate=` | 歌词，`translate=true` 合并翻译 |
 | `GET /lx/scripts` | 服务端已加载的洛雪脚本 |
@@ -148,34 +161,14 @@ app:
 
 ---
 
-## 版本历史
+## 版本记录
 
-### 1.0.0（正式版）
-- 品牌与包名统一为 QY MUSIC（`com.qymusic.app`），移除历史命名痕迹
-- 设置页按设计稿重做：当前配置、曲库、播放、播放音源、通用、关于与联系
-- 新增默认音质页（128k / 320k / 无损 / Hi-Res）与播放音源页（第三方开关、密钥、连接测试、脚本列表）
-- 新增主题切换、清除缓存、移动网络省流量、歌词翻译开关
-- 切换曲库后自动回到并刷新首页
-- 修复桌面图标留白 / 透明边
-- 修复通知栏、锁屏只显示应用名而不显示歌曲信息
-- 开启 R8 混淆与资源压缩，降低被直接反编译复用的风险
-- 通知栏 / 锁屏展示歌曲名、歌手与封面
+完整版本记录见 [GitHub Releases](https://github.com/Justin-QY/QYmusic/releases)。
 
-### 1.9.3
-- 修复网易云歌曲没有歌词（正确解析服务端歌词数据，并直连兜底）
-
-### 1.9.2
-- 设置页拆分「落雪 LX 脚本 / 第三方音源」，新增 ChKSz API 接入
-- 新增强制更新：低版本无法使用，服务端拒绝返回数据
-
-### 1.9.1
-- 音源脚本改为下拉仅显示名称
-- 新增播放音质选择（128k / 192k / 320k / 无损，默认 128k）
-
-### 1.9
-- 修复收藏表缺少 `source` 列导致的搜索崩溃
-- 底部播放栏仅在播放时显示，并同步歌曲信息
-- 移除未接入的 QQ 音乐入口
+| 平台 | 当前版本 |
+|---|---|
+| Android | 1.0.43（88） |
+| Windows 桌面 | 0.1.0 |
 
 ---
 
