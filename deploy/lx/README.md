@@ -13,16 +13,14 @@
 
 ## 当前内置脚本
 
-随 jar 发布：`hyw`、`stellarwave`、`fish`、`quandou`、`nianxin`。
+随 jar 发布：`stellarwave`（新星澜）。
 
-> `nianxin` 在当前网络环境下所有解析都失效，已在 `application.yml` 里通过
-> `lx.disabled: nianxin` 停用（文件保留，后续恢复可用时删掉该配置即可）。
+> `quandou` 上游接口已全部失效（持续返回 403 / JSON 错误），已从源码删除。
 
 ## 当前外置脚本（本目录）
 
 - `xinghai.js` 星海音乐源 v3.2.19
-- `kxh.js` K×H 测试 v1.7.17
-- `helloworld.js` HelloWorld 260925
+- `dialen.js` Dialen 音源 v1.0.3
 
 外置脚本会覆盖同名内置脚本；不需要时直接删文件并调用 `/lx/reload`。
 
