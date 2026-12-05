@@ -1,5 +1,6 @@
 package com.qymusic.controller;
 
+import com.qymusic.annotation.RequireLogin;
 import com.qymusic.result.Result;
 import com.qymusic.sync.SyncQueue;
 import com.qymusic.sync.SyncRequest;
@@ -34,16 +35,23 @@ public class SyncController {
     @Resource
     private SyncService syncService;
 
+    @PostMapping("/attach")
+    @RequireLogin
+    @Operation(summary = "账号登录后接入同步会话")
+    public Result<SyncSnapshot> attach(@RequestBody SyncRequest request) {
+        return call(() -> syncService.attach(com.qymusic.context.BaseContext.getCurrentId(), request));
+    }
+
     @PostMapping("/create")
-    @Operation(summary = "创建同步会话")
+    @Operation(summary = "配对码会话（已废弃）")
     public Result<SyncSnapshot> create(@RequestBody SyncRequest request) {
-        return call(() -> syncService.create(request));
+        return Result.error("请先登录账号后再使用设备同步");
     }
 
     @PostMapping("/join")
-    @Operation(summary = "通过配对码加入会话")
+    @Operation(summary = "配对码加入（已废弃）")
     public Result<SyncSnapshot> join(@RequestBody SyncRequest request) {
-        return call(() -> syncService.join(request));
+        return Result.error("请先登录账号后再使用设备同步");
     }
 
     @GetMapping("/state")

@@ -15,6 +15,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.drake.tooltip.toast
 import com.qymusic.app.BuildConfig
 import com.qymusic.app.R
+import com.qymusic.app.account.AccountRepository
+import com.qymusic.app.account.CredentialSync
 import com.qymusic.app.base.BaseMusicAppbarFragment
 import com.qymusic.app.config.SPConfig
 import com.qymusic.app.databinding.FragmentSettingBinding
@@ -100,14 +102,12 @@ class SettingFragment : BaseMusicAppbarFragment<FragmentSettingBinding>(R.layout
 
         val snapshot = SyncRepository.snapshot.value
         binding.tvDeviceSyncState.text = when {
-            snapshot == null -> "未连接"
+            !SPConfig.isAccountLoggedIn() -> "未登录账号"
+            snapshot == null -> "已登录 · 正在连接同步"
+            snapshot.state.activeDeviceId == SyncRepository.deviceId -> "已登录 · 本机正在出声"
             else -> {
                 val active = snapshot.devices.firstOrNull { it.active }?.name ?: "无"
-                if (snapshot.state.activeDeviceId == SyncRepository.deviceId) {
-                    "已连接 · 本机正在出声（配对码 ${snapshot.state.code}）"
-                } else {
-                    "已连接 · 正在由「$active」出声（配对码 ${snapshot.state.code}）"
-                }
+                "已登录 · 正在由「$active」出声"
             }
         }
     }
@@ -140,7 +140,7 @@ class SettingFragment : BaseMusicAppbarFragment<FragmentSettingBinding>(R.layout
         }
     }
 
-    // ------------------------------------------------------------------ 设备同步
+    // ------------------------------------------------------------------ 设备同步 + 账号
 
     private fun showDeviceSyncDialog() {
         if (!isAdded) {
@@ -153,8 +153,8 @@ class SettingFragment : BaseMusicAppbarFragment<FragmentSettingBinding>(R.layout
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
         }
+        val accountView = TextView(context)
         val statusView = TextView(context)
-        val codeView = TextView(context)
         val trackView = TextView(context)
         val devicesBox = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 
@@ -163,10 +163,9 @@ class SettingFragment : BaseMusicAppbarFragment<FragmentSettingBinding>(R.layout
             setOnClickListener { onClick() }
         }
 
-        val sessionRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        sessionRow.addView(actionButton("创建会话") { createSyncSession() })
-        sessionRow.addView(actionButton("加入会话") { promptJoinSession() })
-        sessionRow.addView(actionButton("断开") { leaveSyncSession() })
+        val accountRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        accountRow.addView(actionButton("登录 / 注册") { showAccountDialog() })
+        accountRow.addView(actionButton("退出登录") { logoutAccount() })
 
         val controlRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         controlRow.addView(actionButton("播放") { sendSyncCommand("play") })
@@ -174,9 +173,9 @@ class SettingFragment : BaseMusicAppbarFragment<FragmentSettingBinding>(R.layout
         controlRow.addView(actionButton("上一首") { sendSyncCommand("prev") })
         controlRow.addView(actionButton("下一首") { sendSyncCommand("next") })
 
+        root.addView(accountView)
+        root.addView(accountRow)
         root.addView(statusView)
-        root.addView(codeView)
-        root.addView(sessionRow)
         root.addView(trackView)
         root.addView(controlRow)
         root.addView(devicesBox)
@@ -191,8 +190,11 @@ class SettingFragment : BaseMusicAppbarFragment<FragmentSettingBinding>(R.layout
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
-                    runCatching { SyncRepository.poll() }
-                    renderSyncState(statusView, codeView, trackView, devicesBox)
+                    if (SPConfig.isAccountLoggedIn()) {
+                        runCatching { SyncRepository.ensureAttached(requireContext()) }
+                        runCatching { SyncRepository.poll() }
+                    }
+                    renderSyncState(accountView, statusView, trackView, devicesBox, controlRow)
                     delay(1000)
                 }
             }
@@ -200,16 +202,24 @@ class SettingFragment : BaseMusicAppbarFragment<FragmentSettingBinding>(R.layout
     }
 
     private fun renderSyncState(
+        accountView: TextView,
         statusView: TextView,
-        codeView: TextView,
         trackView: TextView,
         devicesBox: LinearLayout,
+        controlRow: LinearLayout,
     ) {
         val context = devicesBox.context
+        val loggedIn = SPConfig.isAccountLoggedIn()
+        accountView.text = if (loggedIn) {
+            "账号：${SPConfig.accountEmail()}"
+        } else {
+            "未登录账号。登录后同一账号的手机 / 电脑可以互相控制、切换由谁出声。"
+        }
+        controlRow.visibility = if (loggedIn) View.VISIBLE else View.GONE
+
         val snapshot: SyncSnapshot? = SyncRepository.snapshot.value
-        if (snapshot == null) {
-            statusView.text = "未连接"
-            codeView.text = ""
+        if (!loggedIn || snapshot == null) {
+            statusView.text = if (loggedIn) "正在连接同步服务…" else ""
             trackView.text = ""
             devicesBox.removeAllViews()
             return
@@ -222,7 +232,6 @@ class SettingFragment : BaseMusicAppbarFragment<FragmentSettingBinding>(R.layout
         } else {
             "已连接 · 正在由「$activeName」出声"
         }
-        codeView.text = "配对码：${state.code}（另一台设备用它加入）"
 
         val track = state.track
         trackView.text = if (track == null) {
@@ -261,42 +270,66 @@ class SettingFragment : BaseMusicAppbarFragment<FragmentSettingBinding>(R.layout
         }
     }
 
-    private fun createSyncSession() {
-        viewLifecycleOwner.lifecycleScope.launch {
-            runCatching { SyncRepository.create(requireContext()) }
-                .onSuccess { toast("已创建，配对码 ${it.state.code}") }
-                .onFailure { toast(it.message ?: "创建失败") }
-        }
-    }
-
-    private fun promptJoinSession() {
+    private fun showAccountDialog() {
         if (!isAdded) {
             return
         }
-        val input = EditText(requireContext()).apply { hint = "6 位配对码" }
-        MaterialAlertDialogBuilder(requireContext())
-            .setTitle("加入同步会话")
-            .setView(input)
-            .setPositiveButton("加入") { _, _ ->
-                val code = input.text?.toString().orEmpty()
-                if (code.isBlank()) {
-                    toast("请输入配对码")
-                    return@setPositiveButton
-                }
-                viewLifecycleOwner.lifecycleScope.launch {
-                    runCatching { SyncRepository.join(requireContext(), code) }
-                        .onSuccess { toast("已加入") }
-                        .onFailure { toast(it.message ?: "加入失败") }
-                }
+        val context = requireContext()
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val emailInput = EditText(context).apply { hint = "邮箱" }
+        val passwordInput = EditText(context).apply {
+            hint = "密码（6~64 位）"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val box = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+            addView(emailInput)
+            addView(passwordInput)
+        }
+        MaterialAlertDialogBuilder(context)
+            .setTitle("登录 / 注册")
+            .setView(box)
+            .setPositiveButton("登录") { _, _ ->
+                doLogin(emailInput.text?.toString().orEmpty(), passwordInput.text?.toString().orEmpty())
+            }
+            .setNeutralButton("注册") { _, _ ->
+                doRegister(emailInput.text?.toString().orEmpty(), passwordInput.text?.toString().orEmpty())
             }
             .setNegativeButton("取消", null)
             .show()
     }
 
-    private fun leaveSyncSession() {
+    private fun doLogin(email: String, password: String) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            runCatching { AccountRepository.login(email, password) }
+                .onSuccess {
+                    toast("已登录 ${it.email}")
+                    CredentialSync.downloadAll()
+                    SyncRepository.ensureAttached(requireContext())
+                }
+                .onFailure { toast(it.message ?: "登录失败") }
+        }
+    }
+
+    private fun doRegister(email: String, password: String) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            runCatching { AccountRepository.register(email, password) }
+                .onSuccess {
+                    toast("已注册并登录 ${it.email}")
+                    CredentialSync.downloadAll()
+                    SyncRepository.ensureAttached(requireContext())
+                }
+                .onFailure { toast(it.message ?: "注册失败") }
+        }
+    }
+
+    private fun logoutAccount() {
         viewLifecycleOwner.lifecycleScope.launch {
             runCatching { SyncRepository.leave() }
-            toast("已断开")
+            AccountRepository.logoutLocal()
+            toast("已退出登录")
         }
     }
 

@@ -461,3 +461,43 @@ pub struct SyncQueue {
     #[serde(default, deserialize_with = "null_vec")]
     pub queue: Vec<SyncTrack>,
 }
+
+// ---------------------------------------------------------------- QY 账号
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct AccountAuth {
+    #[serde(default, deserialize_with = "null_string")]
+    pub token: String,
+    #[serde(default, rename = "expiresAt", deserialize_with = "null_i64")]
+    pub expires_at: i64,
+    #[serde(default, deserialize_with = "null_string")]
+    pub email: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct AccountInfo {
+    #[serde(default, deserialize_with = "null_i64")]
+    pub id: i64,
+    #[serde(default, deserialize_with = "null_string")]
+    pub email: String,
+    #[serde(default, rename = "createdAt", deserialize_with = "null_i64")]
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct CredentialDto {
+    #[serde(default, deserialize_with = "null_string")]
+    pub platform: String,
+    #[serde(default, deserialize_with = "null_string")]
+    pub cookie: String,
+    #[serde(default, deserialize_with = "null_string")]
+    pub uid: String,
+    #[serde(default, deserialize_with = "null_string")]
+    pub nickname: String,
+    #[serde(default, deserialize_with = "null_string")]
+    pub avatar: String,
+    #[serde(default, deserialize_with = "null_i64")]
+    pub version: i64,
+    #[serde(default, rename = "updatedAt", deserialize_with = "null_i64")]
+    pub updated_at: i64,
+}

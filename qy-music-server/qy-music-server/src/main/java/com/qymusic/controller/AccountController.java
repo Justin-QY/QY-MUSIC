@@ -1,0 +1,116 @@
+package com.qymusic.controller;
+
+import com.qymusic.account.AccountAuthRequest;
+import com.qymusic.account.AccountAuthVO;
+import com.qymusic.account.AccountInfoVO;
+import com.qymusic.account.AccountService;
+import com.qymusic.account.ChangePasswordRequest;
+import com.qymusic.account.CredentialRequest;
+import com.qymusic.account.CredentialVO;
+import com.qymusic.annotation.RateLimit;
+import com.qymusic.annotation.RequireLogin;
+import com.qymusic.context.BaseContext;
+import com.qymusic.enums.RateLimitType;
+import com.qymusic.result.Result;
+import com.qymusic.sync.SyncService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.annotation.Resource;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+
+/**
+ * QY 账号与平台登录态云同步。
+ *
+ * <p>这个接口不参与客户端 Sign 校验，改用 Authorization 头里的 JWT。
+ * 注册不验证邮箱；平台登录态加密存储，只在本人已登录时返回。</p>
+ */
+@Slf4j
+@RestController
+@RequestMapping("/account")
+@Tag(name = "账号")
+public class AccountController {
+
+    @Resource
+    private AccountService accountService;
+
+    @Resource
+    private SyncService syncService;
+
+    @RateLimit(time = 3600, count = 5, limitType = RateLimitType.IP, message = "注册过于频繁，请稍后再试")
+    @PostMapping("/register")
+    @Operation(summary = "邮箱注册（不验证邮箱）")
+    public Result<AccountAuthVO> register(@RequestBody AccountAuthRequest request) {
+        return Result.success(accountService.register(request.getEmail(), request.getPassword()));
+    }
+
+    @RateLimit(time = 60, count = 10, limitType = RateLimitType.IP, message = "登录过于频繁，请稍后再试")
+    @PostMapping("/login")
+    @Operation(summary = "邮箱登录")
+    public Result<AccountAuthVO> login(@RequestBody AccountAuthRequest request) {
+        return Result.success(accountService.login(request.getEmail(), request.getPassword()));
+    }
+
+    @GetMapping("/info")
+    @RequireLogin
+    @Operation(summary = "当前账号信息")
+    public Result<AccountInfoVO> info() {
+        return Result.success(accountService.info(BaseContext.getCurrentId()));
+    }
+
+    @PostMapping("/password")
+    @RequireLogin
+    @Operation(summary = "修改密码")
+    public Result<String> changePassword(@RequestBody ChangePasswordRequest request) {
+        accountService.changePassword(BaseContext.getCurrentId(),
+                request.getOldPassword(), request.getNewPassword());
+        return Result.success("ok");
+    }
+
+    @PostMapping("/logout")
+    @RequireLogin
+    @Operation(summary = "退出登录（服务端无状态，仅用于客户端清理）")
+    public Result<String> logout() {
+        return Result.success("ok");
+    }
+
+    @PostMapping("/delete")
+    @RequireLogin
+    @Operation(summary = "注销账号（同时删除云端登录态与同步会话）")
+    public Result<String> delete(@RequestBody AccountAuthRequest request) {
+        Long id = BaseContext.getCurrentId();
+        accountService.deleteAccount(id, request.getPassword());
+        syncService.removeUserSessions(id);
+        return Result.success("ok");
+    }
+
+    @GetMapping("/credentials")
+    @RequireLogin
+    @Operation(summary = "拉取云端平台登录态")
+    public Result<List<CredentialVO>> credentials() {
+        return Result.success(accountService.credentials(BaseContext.getCurrentId()));
+    }
+
+    @PostMapping("/credentials/{platform}")
+    @RequireLogin
+    @Operation(summary = "上传平台登录态（wy / qq / kg）")
+    public Result<CredentialVO> putCredential(@PathVariable String platform,
+                                              @RequestBody CredentialRequest request) {
+        return Result.success(accountService.putCredential(BaseContext.getCurrentId(), platform, request));
+    }
+
+    @PostMapping("/credentials/{platform}/delete")
+    @RequireLogin
+    @Operation(summary = "删除云端平台登录态")
+    public Result<String> deleteCredential(@PathVariable String platform) {
+        accountService.deleteCredential(BaseContext.getCurrentId(), platform);
+        return Result.success("ok");
+    }
+}

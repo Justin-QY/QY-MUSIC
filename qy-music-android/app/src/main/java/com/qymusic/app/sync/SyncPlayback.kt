@@ -29,6 +29,7 @@ object SyncPlayback {
 
   private var player: ExoPlayer? = null
   private var scope: CoroutineScope? = null
+  private var appContext: Context? = null
 
   private var lastCommandVersion = -1L
   private var lastQueueVersion = -1L
@@ -40,6 +41,7 @@ object SyncPlayback {
   fun attach(context: Context, exoPlayer: ExoPlayer) {
     detach()
     player = exoPlayer
+    appContext = context.applicationContext
     scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).also { job ->
       job.launch { loop() }
     }
@@ -50,6 +52,7 @@ object SyncPlayback {
     scope?.cancel()
     scope = null
     player = null
+    appContext = null
     lastCommandVersion = -1L
     lastQueueVersion = -1L
     lastReportedQueueSize = -1
@@ -59,8 +62,13 @@ object SyncPlayback {
 
   private suspend fun loop() {
     while (currentCoroutineContext().isActive) {
-      if (SyncRepository.isJoined) {
-        runCatching { tick() }
+      if (SPConfig.isAccountLoggedIn()) {
+        if (!SyncRepository.isJoined) {
+          // 已登录账号但还没会话：自动接入，失败下一轮再试
+          appContext?.let { SyncRepository.ensureAttached(it) }
+        } else {
+          runCatching { tick() }
+        }
       }
       delay(1000)
     }

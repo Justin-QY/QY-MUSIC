@@ -88,6 +88,16 @@ pub struct Store {
     pub sync_session_id: String,
     #[serde(default)]
     pub sync_token: String,
+    /// QY 账号（邮箱登录）
+    #[serde(default)]
+    pub account_token: String,
+    #[serde(default)]
+    pub account_email: String,
+    #[serde(default)]
+    pub account_expires_at: i64,
+    /// 平台登录态云同步时间戳：platform → updatedAt
+    #[serde(default)]
+    pub credential_updated_at: std::collections::HashMap<String, i64>,
 }
 
 impl Default for Store {
@@ -111,6 +121,10 @@ impl Default for Store {
             device_name: String::new(),
             sync_session_id: String::new(),
             sync_token: String::new(),
+            account_token: String::new(),
+            account_email: String::new(),
+            account_expires_at: 0,
+            credential_updated_at: std::collections::HashMap::new(),
         }
     }
 }

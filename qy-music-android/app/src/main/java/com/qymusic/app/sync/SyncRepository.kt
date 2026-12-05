@@ -54,8 +54,10 @@ object SyncRepository {
 
   // ------------------------------------------------------------------ 会话
 
-  suspend fun create(context: Context): SyncSnapshot = withContext(Dispatchers.IO) {
-    Post<SyncSnapshot>(Api.BASE_API + "$PATH/create") {
+  /** 账号登录后接入同步会话：同一账号的设备自动进入同一个会话，不需要配对码 */
+  suspend fun attach(context: Context): SyncSnapshot = withContext(Dispatchers.IO) {
+    Post<SyncSnapshot>(Api.BASE_API + "$PATH/attach") {
+      addHeader("Authorization", "Bearer " + SPConfig.accountToken())
       json(
         "deviceId" to deviceId,
         "deviceName" to deviceName(context),
@@ -64,16 +66,13 @@ object SyncRepository {
     }.await()
   }.also { save(it) }
 
-  suspend fun join(context: Context, code: String): SyncSnapshot = withContext(Dispatchers.IO) {
-    Post<SyncSnapshot>(Api.BASE_API + "$PATH/join") {
-      json(
-        "deviceId" to deviceId,
-        "deviceName" to deviceName(context),
-        "platform" to "android",
-        "code" to code.trim(),
-      )
-    }.await()
-  }.also { save(it) }
+  /** 已登录但还没有会话时自动接入；失败不抛异常，下一轮再试 */
+  suspend fun ensureAttached(context: Context) {
+    if (isJoined || !SPConfig.isAccountLoggedIn()) {
+      return
+    }
+    runCatching { attach(context) }
+  }
 
   suspend fun poll(): SyncSnapshot? {
     if (!isJoined) return null

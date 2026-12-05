@@ -42,8 +42,8 @@ use egui::{
 use api::Api;
 use audio::{AudioCmd, AudioStatus};
 use model::{
-    Account, LxScript, LxStatus, Music, MusicRank, Page, PlayInfo, PlayList, SyncQueue,
-    SyncSnapshot, SyncTrack,
+    Account, AccountAuth, CredentialDto, LxScript, LxStatus, Music, MusicRank, Page, PlayInfo,
+    PlayList, SyncQueue, SyncSnapshot, SyncTrack,
 };
 use store::{audio_cache_dir, PlatformAccount, Store};
 use theme::{Icon, Palette, ACCENT};
@@ -134,6 +134,9 @@ enum Msg {
     SyncSnapshot(SyncSnapshot),
     SyncQueue(SyncQueue),
     SyncFailed(String),
+    AccountAuth(AccountAuth),
+    AccountCredentials(Vec<CredentialDto>),
+    AccountFailed(String),
     Err(String),
 }
 
@@ -261,6 +264,10 @@ struct SyncClient {
     last_report: Option<Instant>,
     /// 上一轮本机是否是出声设备，用来区分「被切走」和「用户在本机点播放」
     was_active: bool,
+    /// 正在接入账号会话，避免每秒重复发 attach
+    attach_busy: bool,
+    /// 上次推送平台登录态的时间
+    last_credential_sync: Option<Instant>,
     busy: bool,
     error: Option<String>,
     join_code: String,
@@ -403,6 +410,9 @@ struct App {
     sync: SyncClient,
     device_sync_open: bool,
     sync_gen: Arc<AtomicU64>,
+    account_error: Option<String>,
+    account_email_input: String,
+    account_password_input: String,
 }
 
 impl App {
@@ -483,10 +493,17 @@ impl App {
             sync: SyncClient::default(),
             device_sync_open: false,
             sync_gen: Arc::new(AtomicU64::new(0)),
+            account_error: None,
+            account_email_input: String::new(),
+            account_password_input: String::new(),
         };
         app.load_home();
         app.ensure_device_identity();
         app.start_sync_poll();
+        if app.account_logged_in() {
+            app.start_account_attach();
+            app.download_credentials();
+        }
         app
     }
 
@@ -751,60 +768,173 @@ impl App {
             .send(AudioCmd::SetPaused(!playing));
     }
 
-    fn create_sync_session(&mut self) {
-        self.sync.busy = true;
-        let api = self.api.clone();
-        let tx = self.tx.clone();
-        let device = self.store.device_id.clone();
-        let name = self.store.device_name.clone();
-        self.rt.spawn(async move {
-            match api.sync_create(&device, &name).await {
-                Ok(snapshot) => {
-                    let _ = tx.send(Msg::SyncSnapshot(snapshot));
-                }
-                Err(e) => {
-                    let _ = tx.send(Msg::SyncFailed(e));
-                }
-            }
-        });
+    fn account_logged_in(&self) -> bool {
+        !self.store.account_token.trim().is_empty()
     }
 
-    fn join_sync_session(&mut self, code: String) {
-        if code.trim().is_empty() {
-            self.toast("请输入配对码");
+    /// 已登录账号但还没同步会话：接入账号下的同步会话
+    fn start_account_attach(&mut self) {
+        if !self.account_logged_in() || self.sync_joined() || self.sync.attach_busy {
             return;
         }
-        self.sync.busy = true;
+        self.sync.attach_busy = true;
         let api = self.api.clone();
         let tx = self.tx.clone();
+        let token = self.store.account_token.clone();
         let device = self.store.device_id.clone();
         let name = self.store.device_name.clone();
         self.rt.spawn(async move {
-            match api.sync_join(&device, &name, code.trim()).await {
+            match api.sync_attach(&token, &device, &name).await {
                 Ok(snapshot) => {
                     let _ = tx.send(Msg::SyncSnapshot(snapshot));
                 }
                 Err(e) => {
-                    let _ = tx.send(Msg::SyncFailed(e));
+                    let _ = tx.send(Msg::AccountFailed(e));
                 }
             }
         });
     }
 
-    fn leave_sync_session(&mut self) {
+    fn account_login(&mut self, register: bool) {
+        let email = self.account_email_input.trim().to_string();
+        let password = self.account_password_input.clone();
+        if email.is_empty() || password.is_empty() {
+            self.account_error = Some("请输入邮箱和密码".to_string());
+            return;
+        }
+        self.account_error = None;
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        self.rt.spawn(async move {
+            let result = if register {
+                api.account_register(&email, &password).await
+            } else {
+                api.account_login(&email, &password).await
+            };
+            match result {
+                Ok(auth) => {
+                    let _ = tx.send(Msg::AccountAuth(auth));
+                }
+                Err(e) => {
+                    let _ = tx.send(Msg::AccountFailed(e));
+                }
+            }
+        });
+    }
+
+    fn account_logout(&mut self) {
         let api = self.api.clone();
         let session = self.store.sync_session_id.clone();
         let device = self.store.device_id.clone();
         let token = self.store.sync_token.clone();
-        self.rt.spawn(async move {
-            let _ = api.sync_leave(&session, &device, &token).await;
-        });
+        if !session.is_empty() && !token.is_empty() {
+            self.rt
+                .spawn(async move { let _ = api.sync_leave(&session, &device, &token).await; });
+        }
+        self.store.account_token.clear();
+        self.store.account_email.clear();
+        self.store.account_expires_at = 0;
         self.store.sync_session_id.clear();
         self.store.sync_token.clear();
-        self.save_store();
         self.sync = SyncClient::default();
+        self.save_store();
         self.start_sync_poll();
-        self.toast("已断开同步");
+        self.toast("已退出登录");
+    }
+
+    fn download_credentials(&mut self) {
+        let token = self.store.account_token.clone();
+        if token.is_empty() {
+            return;
+        }
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        self.rt.spawn(async move {
+            match api.account_credentials(&token).await {
+                Ok(list) => {
+                    let _ = tx.send(Msg::AccountCredentials(list));
+                }
+                Err(e) => {
+                    let _ = tx.send(Msg::AccountFailed(e));
+                }
+            }
+        });
+    }
+
+    /// 每分钟把本地平台登录态推一次云端；本地已退出登录的平台则删除云端记录
+    fn upload_credentials(&mut self) {
+        let token = self.store.account_token.clone();
+        if token.is_empty() {
+            return;
+        }
+        for platform in ["wy", "qq", "kg"] {
+            let account = self.store.platform(platform).clone();
+            let known = self
+                .store
+                .credential_updated_at
+                .get(platform)
+                .copied()
+                .unwrap_or(0);
+            let api = self.api.clone();
+            let tx = self.tx.clone();
+            let token = token.clone();
+            let p = platform.to_string();
+            if account.cookie.trim().is_empty() {
+                if known > 0 {
+                    self.store.credential_updated_at.insert(p.clone(), 0);
+                    self.rt.spawn(async move {
+                        let _ = api.account_delete_credential(&token, &p).await;
+                    });
+                }
+                continue;
+            }
+            self.rt.spawn(async move {
+                if let Ok(dto) = api
+                    .account_put_credential(
+                        &token,
+                        &p,
+                        &account.cookie,
+                        &account.uid.to_string(),
+                        &account.nickname,
+                        &account.avatar,
+                    )
+                    .await
+                {
+                    let _ = tx.send(Msg::AccountCredentials(vec![dto]));
+                }
+            });
+        }
+        self.save_store();
+    }
+
+    fn apply_credentials(&mut self, list: Vec<CredentialDto>) {
+        let mut changed = false;
+        for dto in list {
+            if dto.cookie.trim().is_empty() {
+                continue;
+            }
+            let local = self
+                .store
+                .credential_updated_at
+                .get(&dto.platform)
+                .copied()
+                .unwrap_or(0);
+            if dto.updated_at < local {
+                continue;
+            }
+            let account = self.store.platform_mut(&dto.platform);
+            account.cookie = dto.cookie.clone();
+            account.uid = dto.uid.parse().unwrap_or(0);
+            account.nickname = dto.nickname.clone();
+            account.avatar = dto.avatar.clone();
+            self.store
+                .credential_updated_at
+                .insert(dto.platform.clone(), dto.updated_at);
+            changed = true;
+        }
+        if changed {
+            self.save_store();
+        }
     }
 
     fn toast(&mut self, text: impl Into<String>) {
@@ -1896,7 +2026,8 @@ impl App {
                 self.cloud.loaded = true;
             }
             Msg::SyncSnapshot(snapshot) => {
-                // create / join 的响应里带 token：先落盘再起轮询
+                self.sync.attach_busy = false;
+                // attach 的响应里带设备 token：先落盘再起轮询
                 if let (Some(token), Some(device_id)) =
                     (snapshot.token.clone(), snapshot.device_id.clone())
                 {
@@ -1943,6 +2074,24 @@ impl App {
                     self.sync.snapshot = None;
                     self.start_sync_poll();
                 }
+            }
+            Msg::AccountAuth(auth) => {
+                self.store.account_token = auth.token.clone();
+                self.store.account_email = auth.email.clone();
+                self.store.account_expires_at = auth.expires_at;
+                self.account_error = None;
+                self.account_password_input.clear();
+                self.save_store();
+                self.toast(format!("已登录 {}", auth.email));
+                self.download_credentials();
+                self.start_account_attach();
+            }
+            Msg::AccountCredentials(list) => {
+                self.apply_credentials(list);
+            }
+            Msg::AccountFailed(error) => {
+                self.account_error = Some(error);
+                self.sync.attach_busy = false;
             }
             Msg::Err(text) => {
                 self.player.loading = false;
@@ -2887,11 +3036,19 @@ impl App {
         theme::page_title(ui, "设置", "曲库、音质、播放音源、外观与本地缓存");
         ui.add_space(16.0);
 
+        let sync_hint = if self.account_logged_in() {
+            format!(
+                "已登录 {} · 手机 / 电脑互相控制，选择由谁出声",
+                self.store.account_email
+            )
+        } else {
+            "未登录账号 · 登录后手机 / 电脑互相控制，选择由谁出声".to_string()
+        };
         theme::card(ui, |ui| {
             ui.label(theme::title_rich("跨设备同步", 16.0).color(p.text));
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                ui.label(RichText::new("手机 / 电脑互相控制，选择由谁出声").size(13.0).color(p.weak));
+                ui.label(RichText::new(sync_hint).size(13.0).color(p.weak));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if ui.button("设备同步").clicked() {
                         self.device_sync_open = true;
@@ -3992,52 +4149,66 @@ impl App {
             });
     }
 
-    /// 设备同步窗口：创建 / 加入会话、查看设备、切换出声设备、远程控制
+    /// 设备同步窗口：账号登录 / 退出、设备列表、切换出声设备、远程控制
     fn device_sync_window(&mut self, ctx: &egui::Context) {
         if !self.device_sync_open {
             return;
         }
-        let joined = self.sync_joined();
+        let logged_in = self.account_logged_in();
         let snapshot = self.sync.snapshot.clone();
-        let error = self.sync.error.clone();
+        let error = self.account_error.clone();
         let self_id = self.store.device_id.clone();
         let mut open = self.device_sync_open;
-        let mut create = false;
-        let mut join = false;
-        let mut leave = false;
+        let mut do_login = false;
+        let mut do_register = false;
+        let mut do_logout = false;
         let mut select: Option<String> = None;
         let mut command: Option<&'static str> = None;
 
         egui::Window::new("设备同步")
             .open(&mut open)
-            .default_width(380.0)
+            .default_width(400.0)
             .show(ctx, |ui| {
                 if let Some(error) = error {
                     ui.colored_label(Color32::from_rgb(220, 90, 90), error);
                     ui.add_space(6.0);
                 }
 
-                if !joined {
-                    ui.label("未连接。创建会话后把配对码给另一台设备，或输入对方的配对码加入。");
-                    ui.add_space(10.0);
+                if !logged_in {
+                    ui.label("未登录账号。登录后同一账号的手机 / 电脑可以互相控制、切换由谁出声。");
+                    ui.add_space(8.0);
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.account_email_input)
+                            .hint_text("邮箱")
+                            .desired_width(220.0),
+                    );
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.account_password_input)
+                            .hint_text("密码（6~64 位）")
+                            .password(true)
+                            .desired_width(220.0),
+                    );
+                    ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        if ui.button("创建会话").clicked() {
-                            create = true;
+                        if ui.button("登录").clicked() {
+                            do_login = true;
                         }
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.sync.join_code)
-                                .hint_text("配对码")
-                                .desired_width(120.0),
-                        );
-                        if ui.button("加入会话").clicked() {
-                            join = true;
+                        if ui.button("注册").clicked() {
+                            do_register = true;
                         }
                     });
                     return;
                 }
 
+                ui.label(format!("账号：{}", self.store.account_email));
+                ui.add_space(4.0);
+
                 let Some(snapshot) = snapshot else {
                     ui.label("正在连接同步服务…");
+                    ui.add_space(6.0);
+                    if ui.button("退出登录").clicked() {
+                        do_logout = true;
+                    }
                     return;
                 };
 
@@ -4054,7 +4225,6 @@ impl App {
                     format!("已连接 · 正在由「{active_name}」出声")
                 };
                 ui.label(status);
-                ui.label(format!("配对码：{}", state.code));
 
                 if let Some(track) = &state.track {
                     let pos = state.position_ms.max(0);
@@ -4110,21 +4280,20 @@ impl App {
                 }
 
                 ui.add_space(8.0);
-                if ui.button("断开同步").clicked() {
-                    leave = true;
+                if ui.button("退出登录").clicked() {
+                    do_logout = true;
                 }
             });
 
         self.device_sync_open = open;
-        if create {
-            self.create_sync_session();
+        if do_login {
+            self.account_login(false);
         }
-        if join {
-            let code = self.sync.join_code.clone();
-            self.join_sync_session(code);
+        if do_register {
+            self.account_login(true);
         }
-        if leave {
-            self.leave_sync_session();
+        if do_logout {
+            self.account_logout();
         }
         if let Some(target) = select {
             self.request_select_output(target);
@@ -4216,6 +4385,22 @@ impl eframe::App for App {
             if due {
                 self.sync.last_report = Some(Instant::now());
                 self.send_sync_report();
+            }
+        }
+
+        // 账号登录后：没有会话就接入；每分钟把平台登录态推一次云端
+        if self.account_logged_in() {
+            if !self.sync_joined() {
+                self.start_account_attach();
+            }
+            let due = self
+                .sync
+                .last_credential_sync
+                .map(|t| t.elapsed() >= Duration::from_secs(60))
+                .unwrap_or(true);
+            if due {
+                self.sync.last_credential_sync = Some(Instant::now());
+                self.upload_credentials();
             }
         }
 

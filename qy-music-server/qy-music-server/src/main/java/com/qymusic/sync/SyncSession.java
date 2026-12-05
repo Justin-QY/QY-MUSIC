@@ -13,6 +13,8 @@ import java.util.concurrent.ConcurrentHashMap;
 public class SyncSession {
     private String id;
     private String code;
+    /** 归属账号；账号登录后的会话按账号复用 */
+    private Long userId;
     private String ownerDeviceId;
     private String activeDeviceId;
     private long createdAt;

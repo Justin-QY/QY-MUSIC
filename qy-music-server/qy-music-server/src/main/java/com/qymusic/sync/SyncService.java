@@ -1,5 +1,6 @@
 package com.qymusic.sync;
 
+import com.qymusic.account.AccountService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
@@ -27,8 +28,89 @@ public class SyncService {
 
     private final Map<String, SyncSession> sessions = new ConcurrentHashMap<>();
     private final Map<String, String> codeIndex = new ConcurrentHashMap<>();
+    private final Map<Long, SyncSession> sessionsByUser = new ConcurrentHashMap<>();
+
+    @jakarta.annotation.Resource
+    private AccountService accountService;
 
     // ------------------------------------------------------------------ 会话
+
+    /**
+     * 账号登录后接入同步会话：同一账号的设备自动进入同一个会话，不再需要配对码。
+     */
+    public synchronized SyncSnapshot attach(Long userId, SyncRequest req) {
+        cleanup();
+        if (userId == null) {
+            throw new IllegalArgumentException("请先登录账号");
+        }
+        if (!accountService.exists(userId)) {
+            throw new IllegalArgumentException("账号不存在或已注销");
+        }
+        long now = System.currentTimeMillis();
+        SyncSession session = sessionsByUser.get(userId);
+        if (session == null) {
+            session = new SyncSession();
+            String sessionId = UUID.randomUUID().toString().replace("-", "");
+            session.setId(sessionId);
+            session.setCode("");
+            session.setUserId(userId);
+            session.setCreatedAt(now);
+            session.setLastAccess(now);
+
+            SyncState state = session.getState();
+            state.setSessionId(sessionId);
+            state.setCode("");
+            state.setVersion(1);
+            state.setCommandVersion(0);
+            state.setQueueVersion(0);
+            state.setQueueSize(0);
+            state.setPlaying(false);
+            state.setPositionMs(0);
+            state.setUpdatedAt(now);
+            state.setIndex(0);
+
+            sessions.put(sessionId, session);
+            sessionsByUser.put(userId, session);
+        }
+
+        String deviceId = text(req.getDeviceId()) ? req.getDeviceId().trim() : randomId();
+        SyncDevice device = session.getDevices().get(deviceId);
+        if (device == null) {
+            device = newDevice(deviceId, req);
+            session.getDevices().put(deviceId, device);
+        } else {
+            // 同一设备重新接入：换新 token，旧连接下一轮会因为令牌失效自行退出
+            device.setName(deviceName(req));
+            device.setPlatform(platform(req));
+            device.setToken(randomToken());
+            device.setLastSeen(now);
+        }
+        if (session.getActiveDeviceId() == null) {
+            session.setActiveDeviceId(deviceId);
+            session.getState().setActiveDeviceId(deviceId);
+            session.getState().setCommandVersion(session.getState().getCommandVersion() + 1);
+            session.getState().setVersion(session.getState().getVersion() + 1);
+        }
+        session.setLastAccess(now);
+
+        SyncSnapshot snapshot = snapshot(session);
+        snapshot.setDeviceId(deviceId);
+        snapshot.setToken(device.getToken());
+        log.info("设备接入同步 user={} device={} platform={}", userId, deviceId, device.getPlatform());
+        return snapshot;
+    }
+
+    /** 账号注销时清掉它的同步会话 */
+    public synchronized void removeUserSessions(Long userId) {
+        if (userId == null) {
+            return;
+        }
+        SyncSession session = sessionsByUser.remove(userId);
+        if (session != null) {
+            sessions.remove(session.getId());
+            codeIndex.remove(session.getCode());
+        }
+    }
 
     public synchronized SyncSnapshot create(SyncRequest req) {
         cleanup();
@@ -242,6 +324,9 @@ public class SyncService {
         if (session.getDevices().isEmpty()) {
             sessions.remove(sessionId);
             codeIndex.remove(session.getCode());
+            if (session.getUserId() != null) {
+                sessionsByUser.remove(session.getUserId());
+            }
         }
     }
 
@@ -371,6 +456,9 @@ public class SyncService {
             boolean expired = session.getLastAccess() < cutoff;
             if (expired) {
                 codeIndex.remove(session.getCode());
+                if (session.getUserId() != null) {
+                    sessionsByUser.remove(session.getUserId());
+                }
             }
             return expired;
         });

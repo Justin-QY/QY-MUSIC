@@ -5,8 +5,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::de::DeserializeOwned;
 
 use crate::model::{
-    Account, ApiResp, LxScript, LxStatus, Music, MusicRank, Page, PlayInfo, PlayList, QrCreate,
-    QrPoll, SyncQueue, SyncSnapshot,
+    Account, AccountAuth, AccountInfo, ApiResp, CredentialDto, LxScript, LxStatus, Music, MusicRank,
+    Page, PlayInfo, PlayList, QrCreate, QrPoll, SyncQueue, SyncSnapshot,
 };
 
 pub const BASE_API: &str = "https://api.qyder.com";
@@ -839,6 +839,184 @@ impl Api {
             serde_json::json!({
                 "sessionId": session_id,
                 "deviceId": device_id,
+            }),
+            token,
+        )
+        .await
+    }
+}
+
+// ---------------------------------------------------------------- QY 账号
+//
+// /account 与 /sync/attach 用 Authorization: Bearer <JWT>。
+
+impl Api {
+    async fn get_jwt<T: DeserializeOwned>(&self, path: &str, token: &str) -> Result<T, String> {
+        let url = format!("{BASE_API}{path}");
+        let resp = self
+            .http
+            .get(&url)
+            .header("Authorization", format!("Bearer {token}"))
+            .send()
+            .await
+            .map_err(|e| format!("网络错误：{e}"))?;
+        let status = resp.status();
+        let body = resp
+            .text()
+            .await
+            .map_err(|e| format!("读取响应失败：{e}"))?;
+        if !status.is_success() {
+            return Err(format!(
+                "服务器返回 {status}：{}",
+                body.chars().take(120).collect::<String>()
+            ));
+        }
+        let env: ApiResp<T> =
+            serde_json::from_str(&body).map_err(|e| format!("数据解析失败：{e}"))?;
+        if env.code != 200 {
+            return Err(env
+                .msg
+                .filter(|m| !m.trim().is_empty())
+                .unwrap_or_else(|| format!("接口错误（code={}）", env.code)));
+        }
+        env.data.ok_or_else(|| "接口返回为空".to_string())
+    }
+
+    async fn post_jwt<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: serde_json::Value,
+        token: &str,
+    ) -> Result<T, String> {
+        let url = format!("{BASE_API}{path}");
+        let resp = self
+            .http
+            .post(&url)
+            .header("Authorization", format!("Bearer {token}"))
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| format!("网络错误：{e}"))?;
+        let status = resp.status();
+        let text = resp
+            .text()
+            .await
+            .map_err(|e| format!("读取响应失败：{e}"))?;
+        if !status.is_success() {
+            return Err(format!(
+                "服务器返回 {status}：{}",
+                text.chars().take(120).collect::<String>()
+            ));
+        }
+        let env: ApiResp<T> =
+            serde_json::from_str(&text).map_err(|e| format!("数据解析失败：{e}"))?;
+        if env.code != 200 {
+            return Err(env
+                .msg
+                .filter(|m| !m.trim().is_empty())
+                .unwrap_or_else(|| format!("接口错误（code={}）", env.code)));
+        }
+        env.data.ok_or_else(|| "接口返回为空".to_string())
+    }
+
+    pub async fn account_register(
+        &self,
+        email: &str,
+        password: &str,
+    ) -> Result<AccountAuth, String> {
+        self.post_json(
+            "/account/register",
+            serde_json::json!({ "email": email, "password": password }),
+        )
+        .await
+    }
+
+    pub async fn account_login(&self, email: &str, password: &str) -> Result<AccountAuth, String> {
+        self.post_json(
+            "/account/login",
+            serde_json::json!({ "email": email, "password": password }),
+        )
+        .await
+    }
+
+    pub async fn account_info(&self, token: &str) -> Result<AccountInfo, String> {
+        self.get_jwt("/account/info", token).await
+    }
+
+    pub async fn account_change_password(
+        &self,
+        token: &str,
+        old_password: &str,
+        new_password: &str,
+    ) -> Result<String, String> {
+        self.post_jwt(
+            "/account/password",
+            serde_json::json!({ "oldPassword": old_password, "newPassword": new_password }),
+            token,
+        )
+        .await
+    }
+
+    pub async fn account_delete(&self, token: &str, password: &str) -> Result<String, String> {
+        self.post_jwt(
+            "/account/delete",
+            serde_json::json!({ "password": password }),
+            token,
+        )
+        .await
+    }
+
+    pub async fn account_credentials(&self, token: &str) -> Result<Vec<CredentialDto>, String> {
+        self.get_jwt("/account/credentials", token).await
+    }
+
+    pub async fn account_put_credential(
+        &self,
+        token: &str,
+        platform: &str,
+        cookie: &str,
+        uid: &str,
+        nickname: &str,
+        avatar: &str,
+    ) -> Result<CredentialDto, String> {
+        self.post_jwt(
+            &format!("/account/credentials/{platform}"),
+            serde_json::json!({
+                "cookie": cookie,
+                "uid": uid,
+                "nickname": nickname,
+                "avatar": avatar,
+            }),
+            token,
+        )
+        .await
+    }
+
+    pub async fn account_delete_credential(
+        &self,
+        token: &str,
+        platform: &str,
+    ) -> Result<String, String> {
+        self.post_jwt(
+            &format!("/account/credentials/{platform}/delete"),
+            serde_json::json!({ "platform": platform }),
+            token,
+        )
+        .await
+    }
+
+    pub async fn sync_attach(
+        &self,
+        token: &str,
+        device_id: &str,
+        device_name: &str,
+    ) -> Result<SyncSnapshot, String> {
+        self.post_jwt(
+            "/sync/attach",
+            serde_json::json!({
+                "deviceId": device_id,
+                "deviceName": device_name,
+                "platform": "windows",
             }),
             token,
         )
