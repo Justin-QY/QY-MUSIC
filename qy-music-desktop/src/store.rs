@@ -79,6 +79,15 @@ pub struct Store {
     /// 搜索历史（最近在前，最多 10 条）
     #[serde(default)]
     pub search_history: Vec<String>,
+    /// 跨设备同步：设备 ID / 名称 / 会话 ID 与令牌
+    #[serde(default)]
+    pub device_id: String,
+    #[serde(default)]
+    pub device_name: String,
+    #[serde(default)]
+    pub sync_session_id: String,
+    #[serde(default)]
+    pub sync_token: String,
 }
 
 impl Default for Store {
@@ -98,6 +107,10 @@ impl Default for Store {
             favorite_songs: Vec::new(),
             favorite_playlists: Vec::new(),
             search_history: Vec::new(),
+            device_id: String::new(),
+            device_name: String::new(),
+            sync_session_id: String::new(),
+            sync_token: String::new(),
         }
     }
 }

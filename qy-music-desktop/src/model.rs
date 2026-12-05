@@ -328,3 +328,136 @@ impl LxSource {
         }
     }
 }
+
+// ---------------------------------------------------------------- 跨设备同步
+
+/// 同步用的歌曲信息：只带 ID 和元信息，播放地址由各设备自己解析
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SyncTrack {
+    #[serde(default, deserialize_with = "null_i64")]
+    pub id: i64,
+    #[serde(default, deserialize_with = "null_string")]
+    pub source: String,
+    #[serde(default, rename = "sourceId", deserialize_with = "null_string")]
+    pub source_id: String,
+    #[serde(default, deserialize_with = "null_string")]
+    pub name: String,
+    #[serde(default, deserialize_with = "null_string")]
+    pub artist: String,
+    #[serde(default, deserialize_with = "null_string")]
+    pub album: String,
+    #[serde(default, deserialize_with = "null_i64")]
+    pub duration: i64,
+    #[serde(default, deserialize_with = "null_string")]
+    pub pic: String,
+    #[serde(default, rename = "albumId", deserialize_with = "null_i64")]
+    pub album_id: i64,
+    #[serde(default, rename = "artistId", deserialize_with = "null_i64")]
+    pub artist_id: i64,
+}
+
+impl SyncTrack {
+    pub fn to_music(&self) -> Music {
+        Music {
+            id: self.id,
+            name: self.name.clone(),
+            full_name: self.name.clone(),
+            artist: self.artist.clone(),
+            album: self.album.clone(),
+            pic: self.pic.clone(),
+            pic120: self.pic.clone(),
+            album_pic: self.pic.clone(),
+            source: if self.source.is_empty() {
+                "wy".to_string()
+            } else {
+                self.source.clone()
+            },
+            source_id: self.source_id.clone(),
+            duration: self.duration,
+            has_lossless: false,
+            album_id: self.album_id,
+            artist_id: self.artist_id,
+        }
+    }
+
+    pub fn from_music(m: &Music) -> Self {
+        Self {
+            id: m.id,
+            source: m.source.clone(),
+            source_id: m.source_id.clone(),
+            name: m.name.clone(),
+            artist: m.artist.clone(),
+            album: m.album.clone(),
+            duration: m.duration,
+            pic: m.pic.clone(),
+            album_id: m.album_id,
+            artist_id: m.artist_id,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct SyncState {
+    #[serde(default, rename = "sessionId", deserialize_with = "null_string")]
+    pub session_id: String,
+    #[serde(default, deserialize_with = "null_string")]
+    pub code: String,
+    #[serde(default, rename = "activeDeviceId", deserialize_with = "null_string")]
+    pub active_device_id: String,
+    #[serde(default, deserialize_with = "null_i64")]
+    pub version: i64,
+    #[serde(default, rename = "commandVersion", deserialize_with = "null_i64")]
+    pub command_version: i64,
+    #[serde(default, rename = "queueVersion", deserialize_with = "null_i64")]
+    pub queue_version: i64,
+    #[serde(default, rename = "queueSize", deserialize_with = "null_i64")]
+    pub queue_size: i64,
+    #[serde(default, deserialize_with = "null_bool")]
+    pub playing: bool,
+    #[serde(default, rename = "positionMs", deserialize_with = "null_i64")]
+    pub position_ms: i64,
+    #[serde(default, rename = "updatedAt", deserialize_with = "null_i64")]
+    pub updated_at: i64,
+    #[serde(default, deserialize_with = "null_i64")]
+    pub index: i64,
+    #[serde(default)]
+    pub track: Option<SyncTrack>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct SyncDevice {
+    #[serde(default, deserialize_with = "null_string")]
+    pub id: String,
+    #[serde(default, deserialize_with = "null_string")]
+    pub name: String,
+    #[serde(default, deserialize_with = "null_string")]
+    pub platform: String,
+    #[serde(default, deserialize_with = "null_bool")]
+    pub active: bool,
+    #[serde(default, rename = "lastSeen", deserialize_with = "null_i64")]
+    pub last_seen: i64,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct SyncSnapshot {
+    #[serde(default)]
+    pub state: SyncState,
+    #[serde(default, deserialize_with = "null_vec")]
+    pub devices: Vec<SyncDevice>,
+    #[serde(default, rename = "serverTime", deserialize_with = "null_i64")]
+    pub server_time: i64,
+    #[serde(default, rename = "deviceId")]
+    pub device_id: Option<String>,
+    #[serde(default)]
+    pub token: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct SyncQueue {
+    #[serde(default, deserialize_with = "null_i64")]
+    pub version: i64,
+    #[serde(default, deserialize_with = "null_i64")]
+    pub index: i64,
+    #[serde(default, deserialize_with = "null_vec")]
+    pub queue: Vec<SyncTrack>,
+}

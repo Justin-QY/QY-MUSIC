@@ -42,8 +42,9 @@ public class ApiAuthFilter implements Filter {
         HttpServletResponse  response = (HttpServletResponse) servletResponse;
 
         // 应用更新接口不需要签名：浏览器也能直接下载安装包
+        // 跨设备同步接口改用每台设备自己的 X-Sync-Token，不再套客户端 Sign
         String uri = request.getRequestURI();
-        if (uri != null && (uri.startsWith("/app/") || uri.equals("/app"))) {
+        if (uri != null && (uri.startsWith("/app/") || uri.equals("/app") || uri.startsWith("/sync"))) {
             filterChain.doFilter(servletRequest, servletResponse);
             return;
         }

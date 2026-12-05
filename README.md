@@ -7,7 +7,7 @@
 - Android：Kotlin，minSdk 24 / targetSdk 36
 - Windows 桌面：Rust + egui（eframe 0.31）
 - 服务端：Java 17 + Spring Boot 3.5 + MyBatis-Plus + MySQL 8 + Redis 7
-- 当前版本：Android **1.0.45（90）**；桌面 **0.1.0**
+- 当前版本：Android **1.0.46（91）**；桌面 **0.1.0**
 
 ---
 
@@ -134,8 +134,8 @@ app:
 ```json
 {
   "versionCode": 88,
-  "versionName": "1.0.45",
-  "url": "/app/qy-music-1.0.45.apk",
+  "versionName": "1.0.46",
+  "url": "/app/qy-music-1.0.46.apk",
   "size": 9053406,
   "md5": "…",
   "minVersionCode": 0,
@@ -169,7 +169,7 @@ app:
 
 | 平台 | 当前版本 |
 |---|---|
-| Android | 1.0.45（90） |
+| Android | 1.0.46（91） |
 | Windows 桌面 | 0.1.0 |
 
 ---

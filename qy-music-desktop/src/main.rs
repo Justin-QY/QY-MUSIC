@@ -28,6 +28,7 @@ mod web_login {
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -40,7 +41,10 @@ use egui::{
 
 use api::Api;
 use audio::{AudioCmd, AudioStatus};
-use model::{Account, LxScript, LxStatus, Music, MusicRank, Page, PlayInfo, PlayList};
+use model::{
+    Account, LxScript, LxStatus, Music, MusicRank, Page, PlayInfo, PlayList, SyncQueue,
+    SyncSnapshot, SyncTrack,
+};
 use store::{audio_cache_dir, PlatformAccount, Store};
 use theme::{Icon, Palette, ACCENT};
 
@@ -127,6 +131,9 @@ enum Msg {
     LxTest(api::LxTestItem),
     ThirdPartyTest(Result<(), String>),
     SearchFailed,
+    SyncSnapshot(SyncSnapshot),
+    SyncQueue(SyncQueue),
+    SyncFailed(String),
     Err(String),
 }
 
@@ -238,6 +245,25 @@ impl PlayerState {
     fn current(&self) -> Option<&Music> {
         self.index.and_then(|i| self.queue.get(i))
     }
+}
+
+/// 跨设备同步的本地状态（UI 线程持有，轮询结果通过 Msg 回来）
+#[derive(Default)]
+struct SyncClient {
+    snapshot: Option<SyncSnapshot>,
+    last_command_version: i64,
+    last_queue_version: i64,
+    last_reported_queue_size: i64,
+    /// 拉到队列后要应用的 (index, position_ms, playing)
+    pending: Option<(i64, i64, bool)>,
+    /// 新歌加载完成后要补的 seek（秒）
+    pending_seek: Option<f64>,
+    last_report: Option<Instant>,
+    /// 上一轮本机是否是出声设备，用来区分「被切走」和「用户在本机点播放」
+    was_active: bool,
+    busy: bool,
+    error: Option<String>,
+    join_code: String,
 }
 
 struct LrcLine {
@@ -374,6 +400,9 @@ struct App {
     lyric_current: usize,
     lyric_scroll_line: Option<usize>,
     theme_dirty: bool,
+    sync: SyncClient,
+    device_sync_open: bool,
+    sync_gen: Arc<AtomicU64>,
 }
 
 impl App {
@@ -451,8 +480,13 @@ impl App {
             lyric_current: 0,
             lyric_scroll_line: None,
             theme_dirty: true,
+            sync: SyncClient::default(),
+            device_sync_open: false,
+            sync_gen: Arc::new(AtomicU64::new(0)),
         };
         app.load_home();
+        app.ensure_device_identity();
+        app.start_sync_poll();
         app
     }
 
@@ -466,6 +500,311 @@ impl App {
 
     fn save_store(&self) {
         self.store.save();
+    }
+
+    // ------------------------------------------------------------------ 跨设备同步
+
+    fn ensure_device_identity(&mut self) {
+        let mut changed = false;
+        if self.store.device_id.trim().is_empty() {
+            let host = std::env::var("COMPUTERNAME")
+                .or_else(|_| std::env::var("HOSTNAME"))
+                .unwrap_or_else(|_| "windows".to_string());
+            let stamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis())
+                .unwrap_or(0);
+            self.store.device_id = format!("{:x}", md5::compute(format!("{host}-{stamp}")));
+            changed = true;
+        }
+        if self.store.device_name.trim().is_empty() {
+            self.store.device_name = std::env::var("COMPUTERNAME")
+                .or_else(|_| std::env::var("HOSTNAME"))
+                .unwrap_or_else(|_| "Windows 电脑".to_string());
+            changed = true;
+        }
+        if changed {
+            self.save_store();
+        }
+    }
+
+    fn sync_joined(&self) -> bool {
+        !self.store.sync_session_id.trim().is_empty() && !self.store.sync_token.trim().is_empty()
+    }
+
+    fn sync_is_active(&self) -> bool {
+        self.sync
+            .snapshot
+            .as_ref()
+            .map(|s| s.state.active_device_id == self.store.device_id)
+            .unwrap_or(false)
+    }
+
+    /// 每次会话变化都重新起一个轮询任务；旧任务靠 generation 自行退出
+    fn start_sync_poll(&mut self) {
+        self.sync_gen.fetch_add(1, Ordering::SeqCst);
+        if !self.sync_joined() {
+            return;
+        }
+        let generation = self.sync_gen.load(Ordering::SeqCst);
+        let gen = self.sync_gen.clone();
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        let session = self.store.sync_session_id.clone();
+        let device = self.store.device_id.clone();
+        let token = self.store.sync_token.clone();
+        self.rt.spawn(async move {
+            loop {
+                if gen.load(Ordering::SeqCst) != generation {
+                    break;
+                }
+                match api.sync_state(&session, &device, &token).await {
+                    Ok(snapshot) => {
+                        let _ = tx.send(Msg::SyncSnapshot(snapshot));
+                    }
+                    Err(e) => {
+                        let _ = tx.send(Msg::SyncFailed(e));
+                        break;
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(1000)).await;
+            }
+        });
+    }
+
+    fn request_sync_queue(&mut self, index: i64, position_ms: i64, playing: bool) {
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        let session = self.store.sync_session_id.clone();
+        let device = self.store.device_id.clone();
+        let token = self.store.sync_token.clone();
+        self.rt.spawn(async move {
+            match api.sync_queue(&session, &device, &token).await {
+                Ok(queue) => {
+                    let _ = tx.send(Msg::SyncQueue(queue));
+                }
+                Err(e) => {
+                    let _ = tx.send(Msg::SyncFailed(e));
+                }
+            }
+        });
+        self.sync.pending = Some((index, position_ms, playing));
+    }
+
+    fn request_select_output(&mut self, target: String) {
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        let session = self.store.sync_session_id.clone();
+        let device = self.store.device_id.clone();
+        let token = self.store.sync_token.clone();
+        self.rt.spawn(async move {
+            match api.sync_select(&session, &device, &token, &target).await {
+                Ok(snapshot) => {
+                    let _ = tx.send(Msg::SyncSnapshot(snapshot));
+                }
+                Err(e) => {
+                    let _ = tx.send(Msg::SyncFailed(e));
+                }
+            }
+        });
+    }
+
+    fn send_sync_command(&mut self, body: serde_json::Value) {
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        let session = self.store.sync_session_id.clone();
+        let device = self.store.device_id.clone();
+        let token = self.store.sync_token.clone();
+        self.rt.spawn(async move {
+            match api.sync_command(&session, &device, &token, body).await {
+                Ok(snapshot) => {
+                    let _ = tx.send(Msg::SyncSnapshot(snapshot));
+                }
+                Err(e) => {
+                    let _ = tx.send(Msg::SyncFailed(e));
+                }
+            }
+        });
+    }
+
+    fn send_sync_report(&mut self) {
+        let status_position = self
+            .player
+            .status
+            .lock()
+            .map(|s| s.position)
+            .unwrap_or(0.0);
+        let playing = self.is_playing();
+        let index = self.player.index.unwrap_or(0) as i64;
+        let track = self.player.current().map(SyncTrack::from_music);
+        let count = self.player.queue.len() as i64;
+        let queue = if count != self.sync.last_reported_queue_size {
+            Some(
+                self.player
+                    .queue
+                    .iter()
+                    .map(SyncTrack::from_music)
+                    .collect::<Vec<_>>(),
+            )
+        } else {
+            None
+        };
+        if queue.is_some() {
+            self.sync.last_reported_queue_size = count;
+        }
+
+        let mut body = serde_json::json!({
+            "positionMs": (status_position * 1000.0) as i64,
+            "playing": playing,
+            "index": index,
+            "track": track,
+        });
+        if let Some(queue) = queue {
+            if let Some(map) = body.as_object_mut() {
+                map.insert("queue".into(), serde_json::to_value(queue).unwrap_or_default());
+            }
+        }
+
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        let session = self.store.sync_session_id.clone();
+        let device = self.store.device_id.clone();
+        let token = self.store.sync_token.clone();
+        self.rt.spawn(async move {
+            match api.sync_report(&session, &device, &token, body).await {
+                Ok(snapshot) => {
+                    let _ = tx.send(Msg::SyncSnapshot(snapshot));
+                }
+                Err(e) => {
+                    let _ = tx.send(Msg::SyncFailed(e));
+                }
+            }
+        });
+    }
+
+    fn apply_sync_snapshot(&mut self, snapshot: SyncSnapshot) {
+        let self_id = self.store.device_id.clone();
+        let active = snapshot.state.active_device_id == self_id;
+        let command_version = snapshot.state.command_version;
+        let queue_version = snapshot.state.queue_version;
+        let index = snapshot.state.index;
+        let position_ms = snapshot.state.position_ms
+            + if snapshot.state.playing {
+                (snapshot.server_time - snapshot.state.updated_at).max(0)
+            } else {
+                0
+            };
+        let playing = snapshot.state.playing;
+        self.sync.snapshot = Some(snapshot);
+
+        if !active {
+            if self.sync.was_active {
+                // 刚被切走：立即静音，不要又抢回出声权
+                if self.is_playing() {
+                    let _ = self.player.audio_tx.send(AudioCmd::SetPaused(true));
+                }
+            } else if self.is_playing() && !self.player.queue.is_empty() {
+                // 本机不是出声设备，但用户在本机点了播放：把出声设备切到本机
+                self.request_select_output(self_id);
+            } else if self.is_playing() {
+                let _ = self.player.audio_tx.send(AudioCmd::SetPaused(true));
+            }
+            self.sync.was_active = false;
+            self.sync.last_command_version = command_version;
+            return;
+        }
+
+        self.sync.was_active = true;
+        if command_version == self.sync.last_command_version {
+            return;
+        }
+        self.sync.last_command_version = command_version;
+
+        if queue_version != self.sync.last_queue_version {
+            // 换了出声设备 / 队列变了：先拉整份队列，再套用进度
+            self.request_sync_queue(index, position_ms, playing);
+            return;
+        }
+        self.apply_sync_state(index, position_ms, playing);
+    }
+
+    fn apply_sync_state(&mut self, index: i64, position_ms: i64, playing: bool) {
+        let target = index.max(0) as usize;
+        if target < self.player.queue.len() && self.player.index != Some(target) {
+            self.play_at(target);
+            self.sync.pending_seek = Some(position_ms as f64 / 1000.0);
+        } else {
+            let current = self
+                .player
+                .status
+                .lock()
+                .map(|s| s.position)
+                .unwrap_or(0.0);
+            let expected = position_ms as f64 / 1000.0;
+            if (current - expected).abs() > 1.5 {
+                self.seek_to(expected);
+            }
+        }
+        let _ = self
+            .player
+            .audio_tx
+            .send(AudioCmd::SetPaused(!playing));
+    }
+
+    fn create_sync_session(&mut self) {
+        self.sync.busy = true;
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        let device = self.store.device_id.clone();
+        let name = self.store.device_name.clone();
+        self.rt.spawn(async move {
+            match api.sync_create(&device, &name).await {
+                Ok(snapshot) => {
+                    let _ = tx.send(Msg::SyncSnapshot(snapshot));
+                }
+                Err(e) => {
+                    let _ = tx.send(Msg::SyncFailed(e));
+                }
+            }
+        });
+    }
+
+    fn join_sync_session(&mut self, code: String) {
+        if code.trim().is_empty() {
+            self.toast("请输入配对码");
+            return;
+        }
+        self.sync.busy = true;
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        let device = self.store.device_id.clone();
+        let name = self.store.device_name.clone();
+        self.rt.spawn(async move {
+            match api.sync_join(&device, &name, code.trim()).await {
+                Ok(snapshot) => {
+                    let _ = tx.send(Msg::SyncSnapshot(snapshot));
+                }
+                Err(e) => {
+                    let _ = tx.send(Msg::SyncFailed(e));
+                }
+            }
+        });
+    }
+
+    fn leave_sync_session(&mut self) {
+        let api = self.api.clone();
+        let session = self.store.sync_session_id.clone();
+        let device = self.store.device_id.clone();
+        let token = self.store.sync_token.clone();
+        self.rt.spawn(async move {
+            let _ = api.sync_leave(&session, &device, &token).await;
+        });
+        self.store.sync_session_id.clear();
+        self.store.sync_token.clear();
+        self.save_store();
+        self.sync = SyncClient::default();
+        self.start_sync_poll();
+        self.toast("已断开同步");
     }
 
     fn toast(&mut self, text: impl Into<String>) {
@@ -1411,6 +1750,9 @@ impl App {
                 }
                 self.player.loading = false;
                 let _ = self.player.audio_tx.send(AudioCmd::Load { path, duration });
+                if let Some(position) = self.sync.pending_seek.take() {
+                    self.seek_to(position);
+                }
             }
             Msg::Cover { url, image } => {
                 self.textures.pending.remove(&url);
@@ -1552,6 +1894,55 @@ impl App {
             Msg::CloudLoaded => {
                 self.cloud.loading = false;
                 self.cloud.loaded = true;
+            }
+            Msg::SyncSnapshot(snapshot) => {
+                // create / join 的响应里带 token：先落盘再起轮询
+                if let (Some(token), Some(device_id)) =
+                    (snapshot.token.clone(), snapshot.device_id.clone())
+                {
+                    if !token.is_empty() && !device_id.is_empty() {
+                        self.store.sync_session_id = snapshot.state.session_id.clone();
+                        self.store.sync_token = token;
+                        self.save_store();
+                        self.sync.busy = false;
+                        self.sync.error = None;
+                        self.sync.last_command_version = -1;
+                        self.sync.last_queue_version = -1;
+                        self.sync.last_reported_queue_size = -1;
+                        self.sync.was_active = false;
+                        self.start_sync_poll();
+                    }
+                }
+                self.apply_sync_snapshot(snapshot);
+            }
+            Msg::SyncQueue(queue) => {
+                let pending = self.sync.pending.take();
+                self.sync.last_queue_version = queue.version;
+                let music: Vec<Music> = queue.queue.iter().map(|t| t.to_music()).collect();
+                if music.is_empty() {
+                    return;
+                }
+                let wanted = pending.map(|(i, _, _)| i).unwrap_or(queue.index).max(0) as usize;
+                let index = wanted.min(music.len() - 1);
+                self.player.queue = music;
+                self.player.index = Some(index);
+                self.sync.last_reported_queue_size = self.player.queue.len() as i64;
+                self.start_current();
+                if let Some((_, position_ms, playing)) = pending {
+                    self.sync.pending_seek = Some(position_ms as f64 / 1000.0);
+                    let _ = self.player.audio_tx.send(AudioCmd::SetPaused(!playing));
+                }
+            }
+            Msg::SyncFailed(error) => {
+                self.sync.busy = false;
+                self.sync.error = Some(error.clone());
+                if error.contains("会话") || error.contains("令牌") {
+                    self.store.sync_session_id.clear();
+                    self.store.sync_token.clear();
+                    self.save_store();
+                    self.sync.snapshot = None;
+                    self.start_sync_poll();
+                }
             }
             Msg::Err(text) => {
                 self.player.loading = false;
@@ -2495,6 +2886,20 @@ impl App {
         let p = Palette::for_ui(ui);
         theme::page_title(ui, "设置", "曲库、音质、播放音源、外观与本地缓存");
         ui.add_space(16.0);
+
+        theme::card(ui, |ui| {
+            ui.label(theme::title_rich("跨设备同步", 16.0).color(p.text));
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("手机 / 电脑互相控制，选择由谁出声").size(13.0).color(p.weak));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui.button("设备同步").clicked() {
+                        self.device_sync_open = true;
+                    }
+                });
+            });
+        });
+        ui.add_space(12.0);
         if !self.lx_loaded {
             self.load_lx();
         }
@@ -3587,6 +3992,148 @@ impl App {
             });
     }
 
+    /// 设备同步窗口：创建 / 加入会话、查看设备、切换出声设备、远程控制
+    fn device_sync_window(&mut self, ctx: &egui::Context) {
+        if !self.device_sync_open {
+            return;
+        }
+        let joined = self.sync_joined();
+        let snapshot = self.sync.snapshot.clone();
+        let error = self.sync.error.clone();
+        let self_id = self.store.device_id.clone();
+        let mut open = self.device_sync_open;
+        let mut create = false;
+        let mut join = false;
+        let mut leave = false;
+        let mut select: Option<String> = None;
+        let mut command: Option<&'static str> = None;
+
+        egui::Window::new("设备同步")
+            .open(&mut open)
+            .default_width(380.0)
+            .show(ctx, |ui| {
+                if let Some(error) = error {
+                    ui.colored_label(Color32::from_rgb(220, 90, 90), error);
+                    ui.add_space(6.0);
+                }
+
+                if !joined {
+                    ui.label("未连接。创建会话后把配对码给另一台设备，或输入对方的配对码加入。");
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        if ui.button("创建会话").clicked() {
+                            create = true;
+                        }
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.sync.join_code)
+                                .hint_text("配对码")
+                                .desired_width(120.0),
+                        );
+                        if ui.button("加入会话").clicked() {
+                            join = true;
+                        }
+                    });
+                    return;
+                }
+
+                let Some(snapshot) = snapshot else {
+                    ui.label("正在连接同步服务…");
+                    return;
+                };
+
+                let state = &snapshot.state;
+                let active_name = snapshot
+                    .devices
+                    .iter()
+                    .find(|d| d.active)
+                    .map(|d| d.name.clone())
+                    .unwrap_or_else(|| "无".to_string());
+                let status = if state.active_device_id == self_id {
+                    "已连接 · 本机正在出声".to_string()
+                } else {
+                    format!("已连接 · 正在由「{active_name}」出声")
+                };
+                ui.label(status);
+                ui.label(format!("配对码：{}", state.code));
+
+                if let Some(track) = &state.track {
+                    let pos = state.position_ms.max(0);
+                    ui.label(format!(
+                        "{} - {} · {:02}:{:02}",
+                        track.name,
+                        track.artist,
+                        pos / 60000,
+                        (pos / 1000) % 60
+                    ));
+                } else {
+                    ui.label("当前没有歌曲");
+                }
+
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui.button("播放").clicked() {
+                        command = Some("play");
+                    }
+                    if ui.button("暂停").clicked() {
+                        command = Some("pause");
+                    }
+                    if ui.button("上一首").clicked() {
+                        command = Some("prev");
+                    }
+                    if ui.button("下一首").clicked() {
+                        command = Some("next");
+                    }
+                });
+
+                ui.add_space(8.0);
+                ui.label("出声设备");
+                for device in &snapshot.devices {
+                    let mut label = if device.name.trim().is_empty() {
+                        "未命名设备".to_string()
+                    } else {
+                        device.name.clone()
+                    };
+                    if !device.platform.trim().is_empty() {
+                        label.push_str(&format!("（{}）", device.platform));
+                    }
+                    if device.id == self_id {
+                        label.push_str(" 本机");
+                    }
+                    if device.active {
+                        label.push_str(" 正在出声");
+                    }
+                    ui.add_enabled_ui(!device.active, |ui| {
+                        if ui.button(label).clicked() {
+                            select = Some(device.id.clone());
+                        }
+                    });
+                }
+
+                ui.add_space(8.0);
+                if ui.button("断开同步").clicked() {
+                    leave = true;
+                }
+            });
+
+        self.device_sync_open = open;
+        if create {
+            self.create_sync_session();
+        }
+        if join {
+            let code = self.sync.join_code.clone();
+            self.join_sync_session(code);
+        }
+        if leave {
+            self.leave_sync_session();
+        }
+        if let Some(target) = select {
+            self.request_select_output(target);
+        }
+        if let Some(kind) = command {
+            self.send_sync_command(serde_json::json!({ "type": kind }));
+        }
+    }
+
     fn toast_ui(&mut self, ctx: &egui::Context) {
         let Some((text, at)) = self.toast.clone() else {
             return;
@@ -3653,7 +4200,23 @@ impl eframe::App for App {
             self.toast(error);
         }
         if ended {
-            self.next_track();
+            // 本机不是出声设备时不要自动跳下一首，由出声设备推进会话
+            if !self.sync_joined() || self.sync_is_active() {
+                self.next_track();
+            }
+        }
+
+        // 出声设备每 2 秒上报一次真实进度
+        if self.sync_joined() && self.sync_is_active() {
+            let due = self
+                .sync
+                .last_report
+                .map(|t| t.elapsed() >= Duration::from_secs(2))
+                .unwrap_or(true);
+            if due {
+                self.sync.last_report = Some(Instant::now());
+                self.send_sync_report();
+            }
         }
 
         // 先铺满全宽的底部播放器，再放右侧队列/歌词面板，
@@ -3669,6 +4232,7 @@ impl eframe::App for App {
             self.lyrics_panel(ctx);
         }
         self.central(ctx);
+        self.device_sync_window(ctx);
         self.toast_ui(ctx);
 
         ctx.request_repaint_after(Duration::from_millis(200));

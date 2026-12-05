@@ -6,7 +6,7 @@ use serde::de::DeserializeOwned;
 
 use crate::model::{
     Account, ApiResp, LxScript, LxStatus, Music, MusicRank, Page, PlayInfo, PlayList, QrCreate,
-    QrPoll,
+    QrPoll, SyncQueue, SyncSnapshot,
 };
 
 pub const BASE_API: &str = "https://api.qyder.com";
@@ -636,5 +636,212 @@ impl Api {
             .iter()
             .map(|m| (m.source.clone(), m.id))
             .collect()
+    }
+}
+
+// ---------------------------------------------------------------- 跨设备同步
+//
+// /sync 接口不做客户端签名校验，改用每台设备自己的 X-Sync-Token，
+// 所以这里单独实现带 token 的 GET / POST。
+
+impl Api {
+    async fn get_auth<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        query: Vec<(String, String)>,
+        token: &str,
+    ) -> Result<T, String> {
+        let url = format!("{BASE_API}{path}");
+        let mut req = self.http.get(&url).header("X-Sync-Token", token);
+        if !query.is_empty() {
+            req = req.query(&query);
+        }
+        let resp = req.send().await.map_err(|e| format!("网络错误：{e}"))?;
+        let status = resp.status();
+        let body = resp
+            .text()
+            .await
+            .map_err(|e| format!("读取响应失败：{e}"))?;
+        if !status.is_success() {
+            return Err(format!(
+                "服务器返回 {status}：{}",
+                body.chars().take(120).collect::<String>()
+            ));
+        }
+        let env: ApiResp<T> =
+            serde_json::from_str(&body).map_err(|e| format!("数据解析失败：{e}"))?;
+        if env.code != 200 {
+            return Err(env
+                .msg
+                .filter(|m| !m.trim().is_empty())
+                .unwrap_or_else(|| format!("接口错误（code={}）", env.code)));
+        }
+        env.data.ok_or_else(|| "接口返回为空".to_string())
+    }
+
+    async fn post_auth<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: serde_json::Value,
+        token: &str,
+    ) -> Result<T, String> {
+        let url = format!("{BASE_API}{path}");
+        let resp = self
+            .http
+            .post(&url)
+            .header("X-Sync-Token", token)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| format!("网络错误：{e}"))?;
+        let status = resp.status();
+        let text = resp
+            .text()
+            .await
+            .map_err(|e| format!("读取响应失败：{e}"))?;
+        if !status.is_success() {
+            return Err(format!(
+                "服务器返回 {status}：{}",
+                text.chars().take(120).collect::<String>()
+            ));
+        }
+        let env: ApiResp<T> =
+            serde_json::from_str(&text).map_err(|e| format!("数据解析失败：{e}"))?;
+        if env.code != 200 {
+            return Err(env
+                .msg
+                .filter(|m| !m.trim().is_empty())
+                .unwrap_or_else(|| format!("接口错误（code={}）", env.code)));
+        }
+        env.data.ok_or_else(|| "接口返回为空".to_string())
+    }
+
+    pub async fn sync_create(
+        &self,
+        device_id: &str,
+        device_name: &str,
+    ) -> Result<SyncSnapshot, String> {
+        self.post_json(
+            "/sync/create",
+            serde_json::json!({
+                "deviceId": device_id,
+                "deviceName": device_name,
+                "platform": "windows",
+            }),
+        )
+        .await
+    }
+
+    pub async fn sync_join(
+        &self,
+        device_id: &str,
+        device_name: &str,
+        code: &str,
+    ) -> Result<SyncSnapshot, String> {
+        self.post_json(
+            "/sync/join",
+            serde_json::json!({
+                "deviceId": device_id,
+                "deviceName": device_name,
+                "platform": "windows",
+                "code": code,
+            }),
+        )
+        .await
+    }
+
+    pub async fn sync_state(
+        &self,
+        session_id: &str,
+        device_id: &str,
+        token: &str,
+    ) -> Result<SyncSnapshot, String> {
+        self.get_auth(
+            "/sync/state",
+            params(&[("sessionId", session_id), ("deviceId", device_id)]),
+            token,
+        )
+        .await
+    }
+
+    pub async fn sync_queue(
+        &self,
+        session_id: &str,
+        device_id: &str,
+        token: &str,
+    ) -> Result<SyncQueue, String> {
+        self.get_auth(
+            "/sync/queue",
+            params(&[("sessionId", session_id), ("deviceId", device_id)]),
+            token,
+        )
+        .await
+    }
+
+    pub async fn sync_command(
+        &self,
+        session_id: &str,
+        device_id: &str,
+        token: &str,
+        body: serde_json::Value,
+    ) -> Result<SyncSnapshot, String> {
+        let mut payload = body;
+        if let Some(map) = payload.as_object_mut() {
+            map.insert("sessionId".into(), session_id.into());
+            map.insert("deviceId".into(), device_id.into());
+        }
+        self.post_auth("/sync/command", payload, token).await
+    }
+
+    pub async fn sync_report(
+        &self,
+        session_id: &str,
+        device_id: &str,
+        token: &str,
+        body: serde_json::Value,
+    ) -> Result<SyncSnapshot, String> {
+        let mut payload = body;
+        if let Some(map) = payload.as_object_mut() {
+            map.insert("sessionId".into(), session_id.into());
+            map.insert("deviceId".into(), device_id.into());
+        }
+        self.post_auth("/sync/report", payload, token).await
+    }
+
+    pub async fn sync_select(
+        &self,
+        session_id: &str,
+        device_id: &str,
+        token: &str,
+        target_device_id: &str,
+    ) -> Result<SyncSnapshot, String> {
+        self.post_auth(
+            "/sync/select",
+            serde_json::json!({
+                "sessionId": session_id,
+                "deviceId": device_id,
+                "type": "select",
+                "targetDeviceId": target_device_id,
+            }),
+            token,
+        )
+        .await
+    }
+
+    pub async fn sync_leave(
+        &self,
+        session_id: &str,
+        device_id: &str,
+        token: &str,
+    ) -> Result<String, String> {
+        self.post_auth(
+            "/sync/leave",
+            serde_json::json!({
+                "sessionId": session_id,
+                "deviceId": device_id,
+            }),
+            token,
+        )
+        .await
     }
 }

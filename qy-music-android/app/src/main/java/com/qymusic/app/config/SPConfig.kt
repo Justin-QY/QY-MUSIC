@@ -37,6 +37,52 @@ object SPConfig {
   const val KUGOU_NICKNAME = "kugou_nickname"
   const val KUGOU_AVATAR = "kugou_avatar"
 
+  // ------------------------------------------------------------------ 跨设备同步
+
+  const val SYNC_DEVICE_ID = "sync_device_id"
+  const val SYNC_SESSION_ID = "sync_session_id"
+  const val SYNC_TOKEN = "sync_token"
+  const val SYNC_DEVICE_NAME = "sync_device_name"
+
+  /** 设备 ID 首次生成后固定，用来区分手机 / 电脑 */
+  @JvmStatic
+  fun syncDeviceId(): String {
+    val saved = SYNC_DEVICE_ID.getRequired("")
+    if (saved.isNotBlank()) return saved
+    val id = java.util.UUID.randomUUID().toString().replace("-", "")
+    SYNC_DEVICE_ID put id
+    return id
+  }
+
+  @JvmStatic
+  fun syncSessionId(): String = SYNC_SESSION_ID.getRequired("")
+
+  @JvmStatic
+  fun syncToken(): String = SYNC_TOKEN.getRequired("")
+
+  @JvmStatic
+  fun syncDeviceName(): String = SYNC_DEVICE_NAME.getRequired("")
+
+  @JvmStatic
+  fun saveSyncSession(sessionId: String, token: String) {
+    SYNC_SESSION_ID put sessionId
+    SYNC_TOKEN put token
+  }
+
+  @JvmStatic
+  fun saveSyncDeviceName(name: String) {
+    SYNC_DEVICE_NAME put name
+  }
+
+  @JvmStatic
+  fun clearSyncSession() {
+    SYNC_SESSION_ID put ""
+    SYNC_TOKEN put ""
+  }
+
+  @JvmStatic
+  fun hasSyncSession(): Boolean = syncSessionId().isNotBlank() && syncToken().isNotBlank()
+
   @JvmStatic
   fun qqCookie(): String = QQ_COOKIE.getRequired("")
 
