@@ -36,3 +36,6 @@ vi /opt/qy-music/update/update.json
 
 客户端启动时会在后台检查（6 小时一次），设置页也有「检查更新」可手动触发。
 下载后会校验 MD5 与签名，签名不一致的安装包不会被安装。
+
+> 官网 `yy.qyder.com` 只作为落地页，下载按钮统一指向 GitHub Release，不再上传 APK。
+> 这里的 APK 仅用于 App 内置更新（`/app/qy-music-x.y.apk`）。

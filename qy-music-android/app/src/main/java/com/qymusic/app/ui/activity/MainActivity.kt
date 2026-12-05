@@ -69,7 +69,7 @@ import com.qymusic.app.utils.KeepAliveUtils
 import com.qymusic.app.utils.UiStateStore
 import com.qymusic.app.utils.fixNestedScroll
 import com.qymusic.app.utils.json
-import com.qymusic.app.utils.playOrPause
+import com.qymusic.app.utils.startPlayback
 import java.io.File
 
 class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main), Player.Listener {
@@ -745,7 +745,13 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
         // 再由播放页去切歌，播放页没创建 / 状态不同步时第一下点击会被吞掉。
         val controller = appController
         if (controller != null) {
-          controller.playOrPause()
+          if (controller.isPlaying) {
+            controller.pause()
+            mainViewModel.updateIsLoading(false)
+          } else {
+            mainViewModel.updateIsLoading(true)
+            controller.startPlayback()
+          }
         } else {
           mainViewModel.updateIsPlaying()
         }
@@ -899,7 +905,7 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
         }
       }
       mainViewModel.updateIsPlaying(controller.isPlaying)
-      mainViewModel.updateIsLoading(controller.playbackState == Player.STATE_BUFFERING)
+      syncPlaybackLoading(controller)
       mainViewModel.updateRepeatMode(controller.repeatMode)
       mainViewModel.updateCurrentPosition(controller.currentPosition)
     }, MoreExecutors.directExecutor())
@@ -907,10 +913,27 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
 
   override fun onIsPlayingChanged(isPlaying: Boolean) {
     mainViewModel.updateIsPlaying(isPlaying)
+    appController?.let { syncPlaybackLoading(it) }
   }
 
   override fun onPlaybackStateChanged(playbackState: Int) {
-    mainViewModel.updateIsLoading(playbackState == Player.STATE_BUFFERING)
+    appController?.let { syncPlaybackLoading(it) }
+  }
+
+  override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+    appController?.let { syncPlaybackLoading(it) }
+  }
+
+  /**
+   * 播放按钮的“加载中”状态：
+   * playWhenReady 已经为 true，但播放器还在 IDLE / BUFFERING，说明正在解析或缓冲。
+   * 这期间一直显示转圈，直到真正 isPlaying，或者加载失败后由 MusicService 暂停。
+   */
+  private fun syncPlaybackLoading(controller: Player) {
+    val loading = controller.playWhenReady &&
+      !controller.isPlaying &&
+      controller.playbackState != Player.STATE_ENDED
+    mainViewModel.updateIsLoading(loading)
   }
 
   override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {

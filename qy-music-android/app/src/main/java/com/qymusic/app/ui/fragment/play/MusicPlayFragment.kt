@@ -342,7 +342,10 @@ class MusicPlayFragment :
     // 原来用 Util.handlePlayPauseButtonAction 会把这次点击当成暂停，第一下点了没反应。
     if (mediaController.isPlaying) {
       mediaController.pause()
+      mainViewModel.updateIsLoading(false)
     } else {
+      // 立即显示转圈，不等播放器回调，避免切换/重试时先闪一下暂停图标
+      mainViewModel.updateIsLoading(true)
       mediaController.startPlayback()
     }
     return true
@@ -406,12 +409,15 @@ class MusicPlayFragment :
     updatePlayBtn(isPlaying)
   }
 
+  override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+    updatePlayBtn(mediaController.isPlaying)
+  }
+
   /**
    * 播放状态改变
    */
   override fun onPlaybackStateChanged(playbackState: Int) {
-    // 缓冲 / 准备阶段播放按钮显示转圈；同时同步给底栏
-    mainViewModel.updateIsLoading(playbackState == Player.STATE_BUFFERING)
+    // 是否显示转圈统一由 updatePlayBtn 计算：playWhenReady 且还没真正 isPlaying
     updatePlayBtn(mediaController.isPlaying)
     if (mediaController.isPlaying) {
       // 正在播放中
@@ -446,11 +452,13 @@ class MusicPlayFragment :
 
   /**
    * 播放错误回调
+   *
+   * 重试 / 最终失败提示统一由 MusicService 处理，这里只收起转圈并记录日志，
+   * 避免同一个错误弹两次 toast。
    */
   override fun onPlayerError(error: PlaybackException) {
-    val cause = error.cause
-    val detail = cause?.message?.takeIf { it.isNotBlank() } ?: error.message
-    toast(detail ?: "播放失败，请换一首试试")
+    mainViewModel.updateIsLoading(false)
+    Log.w(TAG, "播放错误: ${error.errorCodeName} ${error.message}", error)
   }
 
   private fun runProgress() {
@@ -468,7 +476,12 @@ class MusicPlayFragment :
    * 更新播放按钮
    */
   private fun updatePlayBtn(isPlaying: Boolean) {
-    val loading = mediaController.playbackState == Player.STATE_BUFFERING
+    // playWhenReady 已经为 true、但播放器还没真正发声：正在解析 / 缓冲，保持转圈。
+    // 结束（ENDED）不算加载，避免播完后一直转圈。
+    val loading = mediaController.playWhenReady &&
+      !isPlaying &&
+      mediaController.playbackState != Player.STATE_ENDED
+    mainViewModel.updateIsLoading(loading)
     binding.playLoading.isVisible = loading
     if (loading) {
       // 正在缓冲 / 准备：隐藏播放暂停图标，只留转圈，避免看起来点了没反应

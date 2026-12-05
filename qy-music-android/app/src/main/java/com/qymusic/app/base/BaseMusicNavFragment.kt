@@ -408,6 +408,7 @@ abstract class BaseMusicNavFragment<V : ViewDataBinding>(@LayoutRes contentLayou
       val newMediaItem = mediaItem.buildUpon()
         .setUri(musicModel.playUri(effectiveBridge()))
         .build()
+      mainViewModel.updateIsLoading(true)
       mediaController.replaceMediaItem(currentMediaItemIndex, newMediaItem)
       mediaController.startPlayback()
     }
@@ -427,6 +428,7 @@ abstract class BaseMusicNavFragment<V : ViewDataBinding>(@LayoutRes contentLayou
         addPlay(musicModel)
         return@scope
       }
+      mainViewModel.updateIsLoading(true)
       mediaController.replaceMediaItem(index, mediaItem)
       mediaController.startPlayback()
     }
@@ -471,6 +473,7 @@ abstract class BaseMusicNavFragment<V : ViewDataBinding>(@LayoutRes contentLayou
     for (i in 0 until controller.mediaItemCount) {
       if (controller.getMediaItemAt(i).mediaId == musicModel.id.toString()) {
         if (immediate) {
+          mainViewModel.updateIsLoading(true)
           controller.seekTo(i, 0)
           controller.startPlayback()
         } else {
@@ -490,6 +493,7 @@ abstract class BaseMusicNavFragment<V : ViewDataBinding>(@LayoutRes contentLayou
       controller.addMediaItem(mediaItem)
 
       if (immediate) {
+        mainViewModel.updateIsLoading(true)
         controller.seekTo(newIndex, 0)
         controller.startPlayback()
         // 直接同步当前歌曲：底部播放栏默认是隐藏的，展开面板里的 MusicPlayFragment
@@ -522,6 +526,7 @@ abstract class BaseMusicNavFragment<V : ViewDataBinding>(@LayoutRes contentLayou
       // setMediaItems 会整体替换队列；不要再先 stop()：
       // stop() 会把播放器打到 IDLE，紧接着的播放命令会被忽略，
       // 这正是「点了歌第一下不播，再点一下播放键才播」的原因。
+      mainViewModel.updateIsLoading(true)
       controller.setMediaItems(mediaItems)
       controller.seekToDefaultPosition()
       controller.startPlayback()

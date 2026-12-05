@@ -11,6 +11,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.net.Uri;
 import android.util.Log;
+import android.view.KeyEvent;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -116,6 +117,14 @@ public class MusicService extends MediaSessionService implements Player.Listener
     private final java.util.Set<String> errorRecoveryDone =
             java.util.concurrent.ConcurrentHashMap.newKeySet();
 
+    /**
+     * 用户点了上一首/下一首后，等返回栈真正切歌完成再决定是否自动开播。
+     * 不要在命令执行前直接 play()，否则会和 seek 抢播放器状态。
+     */
+    private volatile boolean playAfterNextPrevious = false;
+
+    private final Runnable clearPlayAfterNextPreviousTask = () -> playAfterNextPrevious = false;
+
     /** 最近一次观察到的播放位置，用于判断歌曲是否「没放完」 */
     private volatile long trackedPositionMs = 0L;
 
@@ -194,17 +203,31 @@ public class MusicService extends MediaSessionService implements Player.Listener
                 @NonNull MediaSession session,
                 @NonNull MediaSession.ControllerInfo controller,
                 @Player.Command int playerCommand) {
-            // 通知栏 / 车机 / 耳机上切歌时，如果当前是暂停态，先恢复播放再执行切歌。
-            // 否则 seekToNext 只会换歌，playWhenReady 仍是 false，看起来就是「切了但不播」。
-            if (isNextOrPreviousCommand(playerCommand)
-                    && mExoPlayer != null
-                    && !mExoPlayer.isPlaying()) {
-                if (mExoPlayer.getPlaybackState() == Player.STATE_IDLE) {
-                    mExoPlayer.prepare();
-                }
-                mExoPlayer.play();
+            // 通知栏 / 车机 / 耳机点上一首、下一首：只做标记，
+            // 等 onMediaItemTransition 真正切歌后再按需开播，避免在命令前 play() 和 seek 竞争。
+            if (isNextOrPreviousCommand(playerCommand)) {
+                playAfterNextPrevious = true;
+                stateSaveHandler.removeCallbacks(clearPlayAfterNextPreviousTask);
+                stateSaveHandler.postDelayed(clearPlayAfterNextPreviousTask, 2500);
             }
             return SessionResult.RESULT_SUCCESS;
+        }
+
+        @Override
+        public boolean onMediaButtonEvent(
+                @NonNull MediaSession session,
+                @NonNull MediaSession.ControllerInfo controller,
+                @NonNull Intent intent) {
+            KeyEvent keyEvent = intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT);
+            if (keyEvent != null && keyEvent.getAction() == KeyEvent.ACTION_DOWN) {
+                int code = keyEvent.getKeyCode();
+                if (code == KeyEvent.KEYCODE_MEDIA_NEXT || code == KeyEvent.KEYCODE_MEDIA_PREVIOUS) {
+                    playAfterNextPrevious = true;
+                    stateSaveHandler.removeCallbacks(clearPlayAfterNextPreviousTask);
+                    stateSaveHandler.postDelayed(clearPlayAfterNextPreviousTask, 2500);
+                }
+            }
+            return MediaSession.Callback.super.onMediaButtonEvent(session, controller, intent);
         }
 
         private boolean isNextOrPreviousCommand(int command) {
@@ -213,7 +236,6 @@ public class MusicService extends MediaSessionService implements Player.Listener
                 case Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM:
                 case Player.COMMAND_SEEK_TO_PREVIOUS:
                 case Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM:
-                case Player.COMMAND_SEEK_TO_DEFAULT_POSITION:
                     return true;
                 default:
                     return false;
@@ -290,18 +312,22 @@ public class MusicService extends MediaSessionService implements Player.Listener
         if (mExoPlayer != null && !restoringState) {
             PlaybackStateStore.save(mExoPlayer);
         }
-        // 通知栏 / 车机 / 耳机 / 播放页切歌后，如果播放器仍是暂停态就自动开播。
-        // 部分系统媒体面板直接调用 seekToNextMediaItem，不走 onPlayerCommandRequest，
-        // 这里按 SEEK / REPEAT 兜底，避免切歌后还要再点一次播放。
-        if (mExoPlayer != null
+        // 上一首/下一首命令真正切歌完成后：如果仍是暂停态就自动开播。
+        // 只对显式切歌命令生效，手动点歌（seekTo）不经过这里，避免影响正常切歌。
+        if (playAfterNextPrevious
                 && !restoringState
-                && !mExoPlayer.isPlaying()
+                && mExoPlayer != null
                 && (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK
-                    || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)) {
-            if (mExoPlayer.getPlaybackState() == Player.STATE_IDLE) {
-                mExoPlayer.prepare();
+                    || reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
+                    || reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)) {
+            playAfterNextPrevious = false;
+            stateSaveHandler.removeCallbacks(clearPlayAfterNextPreviousTask);
+            if (!mExoPlayer.isPlaying()) {
+                if (mExoPlayer.getPlaybackState() == Player.STATE_IDLE) {
+                    mExoPlayer.prepare();
+                }
+                mExoPlayer.play();
             }
-            mExoPlayer.play();
         }
         // 自动切歌时检查上一首是否「没放完」：试听片段 / 被缓存成片段的歌曲会在这里恢复
         if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
@@ -470,7 +496,14 @@ public class MusicService extends MediaSessionService implements Player.Listener
         }
         String key = model.getSource() + "|" + model.getId() + "|" + error.errorCode;
         if (!errorRecoveryDone.add(key)) {
-            ToastKt.toast("播放失败，请检查网络后重试");
+            // 自动重连也失败：明确进入失败态，停掉 playWhenReady，让 UI 收起转圈并显示播放键
+            try {
+                mExoPlayer.pause();
+            } catch (Exception ignored) {
+            }
+            // 允许用户点播放键时重新走一次自动重连
+            errorRecoveryDone.remove(key);
+            ToastKt.toast("播放失败，请点击播放按钮重试");
             return;
         }
         String bridge = bridgeOf(item);
