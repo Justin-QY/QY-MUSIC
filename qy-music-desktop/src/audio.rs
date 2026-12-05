@@ -8,6 +8,12 @@ use std::time::Duration;
 
 use rodio::{Decoder, OutputStream, Sink};
 
+fn safe_decoder<R: Read + Seek + Send + Sync + 'static>(reader: R) -> Result<Decoder<R>, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| Decoder::new(reader)))
+        .map_err(|_| "音频解码器异常，请重试或切换歌曲".to_string())?
+        .map_err(|e| e.to_string())
+}
+
 pub enum AudioCmd {
     Load {
         path: PathBuf,
@@ -29,6 +35,26 @@ pub enum AudioCmd {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invalid_media_returns_error() {
+        assert!(safe_decoder(std::io::Cursor::new(b"not an audio file".to_vec())).is_err());
+    }
+
+    /// 覆盖真实 M4A 的初始化、时长、解码及跳转；不要求音频输出设备。
+    #[test]
+    #[ignore]
+    fn cached_media_decodes_and_seeks() {
+        use rodio::Source;
+        let file = File::open(std::env::var("QYMUSIC_TEST_AUDIO").expect("测试音频路径")).unwrap();
+        let mut decoder = safe_decoder(BufReader::new(file)).expect("解码不能 panic");
+        assert!(decoder.channels() > 0);
+        assert!(decoder.sample_rate() > 0);
+        assert!(decoder.total_duration().unwrap().as_secs_f64() > 90.0);
+        assert!(decoder.by_ref().take(48000).any(|sample| sample != 0));
+        decoder.try_seek(Duration::from_secs(60)).unwrap();
+        assert!(decoder.by_ref().take(48000).any(|sample| sample != 0));
+    }
 
     /// 需要本机音频设备和 QYMUSIC_TEST_AUDIO 指定的媒体文件；用于发版前验证真实音频线程。
     #[test]
@@ -212,6 +238,12 @@ fn audio_loop(rx: Receiver<AudioCmd>, status: Arc<Mutex<AudioStatus>>) {
                 if let Some(old) = sink.take() {
                     old.stop();
                 }
+                loaded = false;
+                {
+                    let mut st = status.lock().unwrap();
+                    st.playing = false;
+                    st.ended = false;
+                }
                 let new_sink = match Sink::try_new(&handle) {
                     Ok(s) => s,
                     Err(e) => {
@@ -228,7 +260,7 @@ fn audio_loop(rx: Receiver<AudioCmd>, status: Arc<Mutex<AudioStatus>>) {
                         let mut part = path.clone();
                         part.set_extension("part");
                         match GrowingFile::open(&part, state) {
-                            Ok(file) => Decoder::new(BufReader::new(file))
+                            Ok(file) => safe_decoder(BufReader::new(file))
                                 .map(|decoder| new_sink.append(decoder))
                                 .err()
                                 .map(|e| format!("解码音频失败：{e}")),
@@ -236,7 +268,7 @@ fn audio_loop(rx: Receiver<AudioCmd>, status: Arc<Mutex<AudioStatus>>) {
                         }
                     }
                     None => match File::open(&path) {
-                        Ok(file) => Decoder::new(BufReader::new(file))
+                        Ok(file) => safe_decoder(BufReader::new(file))
                             .map(|decoder| new_sink.append(decoder))
                             .err()
                             .map(|e| format!("解码音频失败：{e}")),

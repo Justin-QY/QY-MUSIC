@@ -30,3 +30,7 @@ winit = "0.30"
 opt-level = 2
 lto = "thin"
 strip = true
+
+[patch.crates-io]
+# rodio 0.19 未提供媒体文件长度，Symphonia 0.5.5 的 M4A 解码因此崩溃。
+rodio = { path = "vendor/rodio" }

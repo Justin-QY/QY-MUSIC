@@ -828,16 +828,16 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
    */
   private fun renderSyncBar(snapshot: SyncSnapshot?) {
     val synced = SPConfig.isAccountLoggedIn() && SyncRepository.isJoined
-    if (binding.deviceChip.isVisible != synced) {
-      binding.deviceChip.isVisible = synced
-      refreshPlayerBarHeight()
-    }
+    binding.deviceChip.isVisible = true
     val remote = if (synced) SyncRepository.remoteInfo(snapshot) else null
     val wasRemote = remoteInfo != null
     remoteInfo = remote
     mainViewModel.updateRemoteActive(remote != null)
 
     if (!synced) {
+      binding.tvDeviceChipName.text = "本机"
+      binding.ivDeviceChipIcon.setImageResource(R.drawable.ic_sync_device)
+      SyncUi.stylePlayerDevice(binding.deviceChip, binding.ivDeviceChipIcon, binding.tvDeviceChipName, false)
       if (wasRemote) {
         renderLocalBar()
       }
@@ -849,7 +849,7 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
     binding.ivDeviceChipIcon.setImageResource(
       SyncUi.iconFor(remote?.deviceId, SyncRepository.snapshot.value)
     )
-    SyncUi.styleChip(
+    SyncUi.stylePlayerDevice(
       binding.deviceChip,
       binding.ivDeviceChipIcon,
       binding.tvDeviceChipName,
@@ -878,7 +878,7 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
   /** 用本机播放器状态重新渲染底栏（从远端控制切回本机出声时用） */
   private fun renderLocalBar() {
     val model = mainViewModel.musicModel.value
-    binding.btnFavorite.isVisible = true
+    binding.btnFavorite.isVisible = false
     binding.musicName.text = model.name
     binding.musicArtist.text = model.artist
     binding.btnFavorite.isSelected = model.isFavorite
@@ -982,7 +982,7 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
       insets
     }
 
-    bottomBarBehavior.addBottomSheetCallback(object : BottomSheetBehavior.BottomSheetCallback() {
+    val playerSheetCallback = object : BottomSheetBehavior.BottomSheetCallback() {
       override fun onSlide(view: View, offset: Float) {
         binding.mainPlayer.translationZ = if (offset == 0f) -10f else 10f
         binding.mainPlayer.alpha = offset
@@ -1049,7 +1049,10 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
           }
         }
       }
-    })
+    }
+    bottomBarBehavior.addBottomSheetCallback(playerSheetCallback)
+    // 系统恢复 BottomSheet 为展开状态时不保证再发状态回调，主动同步可见层级。
+    bottomBar.post { playerSheetCallback.onStateChanged(bottomBar, bottomBarBehavior.state) }
   }
 
   override fun onDestroy() {

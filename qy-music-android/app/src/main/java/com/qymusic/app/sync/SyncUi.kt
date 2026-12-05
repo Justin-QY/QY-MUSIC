@@ -85,6 +85,15 @@ object SyncUi {
     chip.alpha = 1f
   }
 
+  /** 播放器内嵌设备入口：保留点击区域，用图标和文字提示输出，不再加独立胶囊。 */
+  fun stylePlayerDevice(view: View, icon: ImageView, label: TextView, remote: Boolean) {
+    val color = if (remote) primary(view) else
+      MaterialColors.getColor(view, com.google.android.material.R.attr.colorOnSurfaceVariant)
+    icon.setColorFilter(color)
+    label.setTextColor(color)
+    view.contentDescription = "选择出声设备，当前：${label.text}"
+  }
+
   /** 卡片里两行之间的分隔线，左边和文字对齐（颜色在 XML 里跟着主题走） */
   fun divider(parent: ViewGroup): View =
     LayoutInflater.from(parent.context).inflate(R.layout.view_sync_divider, parent, false)

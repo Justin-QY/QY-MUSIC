@@ -2813,7 +2813,7 @@ impl App {
                 ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
                     ui.add_space(10.0);
                     ui.label(
-                        RichText::new("v1.0.50 · Windows")
+                        RichText::new("v1.0.51 · Windows")
                             .size(10.5)
                             .color(p.weak),
                     );
@@ -4140,7 +4140,7 @@ impl App {
             ui.label(theme::title_rich("关于", 16.0).color(p.text));
             ui.add_space(6.0);
             ui.label(
-                RichText::new("QY MUSIC 桌面版 v1.0.50（build 96）")
+                RichText::new("QY MUSIC 桌面版 v1.0.51（build 97）")
                     .size(13.0)
                     .color(p.text),
             );
@@ -5050,9 +5050,9 @@ impl App {
                     .map(|d| d.name.clone())
                     .unwrap_or_else(|| "无".to_string());
                 let status = if state.active_device_id == self_id {
-                    "已连接 · 本机正在出声".to_string()
+                    "已连接 · 输出设备：本机".to_string()
                 } else {
-                    format!("已连接 · 正在由「{active_name}」出声")
+                    format!("已连接 · 输出设备：{active_name}")
                 };
                 ui.label(status);
 
@@ -5100,7 +5100,7 @@ impl App {
                         label.push_str(" 本机");
                     }
                     if device.active {
-                        label.push_str(" 正在出声");
+                        label.push_str(" 已选为输出");
                     }
                     ui.add_enabled_ui(!device.active, |ui| {
                         if ui.button(label).clicked() {
@@ -5179,7 +5179,7 @@ impl App {
                         label.push_str(" 本机");
                     }
                     if device.active {
-                        label.push_str(" 正在出声");
+                        label.push_str(" 已选为输出");
                     }
                     ui.add_enabled_ui(!device.active, |ui| {
                         if ui.button(label).clicked() {
@@ -5260,7 +5260,11 @@ impl eframe::App for App {
         if let Some(error) = error {
             sync_diagnostic(&format!("audio: {error}"));
             self.player.load_failed = true;
+            self.player.loading = false;
             self.toast(error);
+            if self.sync_is_active() {
+                self.send_sync_kind("pause");
+            }
         }
         if ended {
             // 本机不是出声设备时不要自动跳下一首，由出声设备推进会话

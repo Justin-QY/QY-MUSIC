@@ -2,6 +2,7 @@ package com.qymusic.app.ui.fragment.play
 
 import android.util.Log
 import android.util.TypedValue
+import android.widget.SeekBar
 import androidx.lifecycle.lifecycleScope
 import com.dirror.lyricviewx.OnPlayClickListener
 import com.drake.net.scope.AndroidScope
@@ -19,6 +20,7 @@ import java.io.FileReader
 import com.qymusic.app.sync.SyncRepository
 import com.qymusic.app.sync.SyncUi
 import com.qymusic.app.utils.startPlayback
+import com.qymusic.app.ui.fragment.HomeFragmentDirections
 
 /**
  * 歌词
@@ -41,6 +43,7 @@ class LyricsFragment : BaseMusicNavFragment<FragmentLyricsBinding>(R.layout.frag
   /** 上一次加载歌词时的翻译开关，用于返回歌词页时按新设置重新拉取 */
   private var loadedWithTranslation = SPConfig.isLyricTranslationEnabled()
   private var loadedTrack: String? = null
+  private var seeking = false
   override fun openMediaController() = true
 
   private fun control(type: String, position: Long? = null) {
@@ -61,6 +64,22 @@ class LyricsFragment : BaseMusicNavFragment<FragmentLyricsBinding>(R.layout.frag
     val playing = SyncRepository.snapshot.value?.state?.playing ?: mainViewModel.isPlaying.value
     binding.lyricPlay.setImageResource(if (playing) R.drawable.baseline_pause_24 else R.drawable.baseline_play_arrow_24)
     binding.lyricPlay.contentDescription = if (playing) "暂停" else "播放"
+    val model = SyncRepository.remoteInfo()?.track?.toMusicModel() ?: mainViewModel.musicModel.value
+    binding.lyricTitle.text = model.name
+    binding.lyricArtist.text = model.artist
+    val duration = (model.duration.toLong() * 1000).coerceIn(0, Int.MAX_VALUE.toLong())
+    binding.lyricSeekbar.max = duration.toInt()
+    binding.lyricDuration.text = formatTime(duration)
+  }
+
+  private fun formatTime(position: Long): String =
+    "%02d:%02d".format(position.coerceAtLeast(0) / 60000, position.coerceAtLeast(0) / 1000 % 60)
+
+  private fun renderPosition(position: Long) {
+    if (seeking) return
+    binding.lyricViewX.updateTime(position)
+    binding.lyricSeekbar.progress = position.coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
+    binding.lyricPosition.text = formatTime(position)
   }
 
   override fun initView() {
@@ -73,6 +92,19 @@ class LyricsFragment : BaseMusicNavFragment<FragmentLyricsBinding>(R.layout.frag
 
     applyLyricStyle()
     binding.lyricDevices.setOnClickListener { SyncUi.showDevicePicker(requireContext()) }
+    binding.lyricQueue.setOnClickListener { navController.navigate(HomeFragmentDirections.actionPlayQueue()) }
+    binding.lyricSeekbar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+      override fun onStartTrackingTouch(seekBar: SeekBar?) { seeking = true }
+      override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+        if (fromUser) binding.lyricPosition.text = formatTime(progress.toLong())
+      }
+      override fun onStopTrackingTouch(seekBar: SeekBar?) {
+        seeking = false
+        val position = seekBar?.progress?.toLong() ?: 0L
+        renderPosition(position)
+        control("seek", position)
+      }
+    })
     binding.lyricPrev.setOnClickListener { control("prev") }
     binding.lyricNext.setOnClickListener { control("next") }
     binding.lyricPlay.setOnClickListener {
@@ -89,19 +121,20 @@ class LyricsFragment : BaseMusicNavFragment<FragmentLyricsBinding>(R.layout.frag
           return@collect
         }
         loadLyric(it)
+        renderControls()
       }
     }
 
     viewLifecycleOwner.lifecycleScope.launch {
       mainViewModel.currentPosition.collect {
-        if (!SyncRepository.isRemoteActive) binding.lyricViewX.updateTime(it)
+        if (!SyncRepository.isRemoteActive) renderPosition(it)
       }
     }
     viewLifecycleOwner.lifecycleScope.launch {
       SyncRepository.snapshot.collect { snapshot ->
         val remote = SyncRepository.remoteInfo(snapshot)
         remote?.track?.let { loadLyric(it.toMusicModel()) }
-        remote?.let { binding.lyricViewX.updateTime(it.positionMs) }
+        remote?.let { renderPosition(it.positionMs) }
         renderControls()
       }
     }

@@ -66,18 +66,19 @@
                 hit="@{true}"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:paddingBottom="6dp"
-                android:background="?attr/colorSurface">
+                android:layout_marginHorizontal="8dp"
+                android:paddingBottom="4dp"
+                android:background="@drawable/bg_player_card">
 
                 <ImageView
                     android:id="@+id/music_cover"
-                    android:layout_width="46dp"
-                    android:layout_height="46dp"
-                    android:layout_marginStart="16dp"
-                    android:layout_marginTop="9dp"
-                    android:layout_marginBottom="9dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="8dp"
+                    android:layout_marginTop="8dp"
+                    android:layout_marginBottom="8dp"
                     android:scaleType="centerCrop"
-                    app:layout_constraintBottom_toTopOf="@id/device_chip"
+                    app:layout_constraintBottom_toBottomOf="parent"
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintTop_toTopOf="parent"
                     tools:src="@tools:sample/avatars" />
@@ -94,7 +95,7 @@
                     android:textColor="?attr/colorOnSurface"
                     android:textSize="14sp"
                     app:layout_constraintBottom_toTopOf="@id/music_artist"
-                    app:layout_constraintEnd_toStartOf="@id/btn_play"
+                    app:layout_constraintEnd_toStartOf="@id/device_chip"
                     app:layout_constraintHorizontal_bias="0.0"
                     app:layout_constraintStart_toEndOf="@id/music_cover"
                     app:layout_constraintTop_toTopOf="@id/music_cover"
@@ -119,29 +120,27 @@
                 <!-- 设备胶囊：登录账号并接入同步后显示，点一下切换由谁出声 -->
                 <LinearLayout
                     android:id="@+id/device_chip"
-                    android:layout_width="wrap_content"
-                    android:layout_height="32dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_device_chip"
-                    android:gravity="center_vertical"
+                    android:layout_width="44dp"
+                    android:layout_height="48dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:gravity="center"
                     android:orientation="horizontal"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="10dp"
-                    android:visibility="gone"
-                    android:layout_marginStart="74dp" android:layout_marginTop="0dp"
-                    app:layout_constraintStart_toStartOf="parent"
-                    app:layout_constraintTop_toBottomOf="@id/music_cover" app:layout_constraintBottom_toBottomOf="parent"
+                    android:contentDescription="选择出声设备"
+                    app:layout_constraintEnd_toStartOf="@id/btn_play"
+                    app:layout_constraintTop_toTopOf="@id/music_cover"
+                    app:layout_constraintBottom_toBottomOf="@id/music_cover"
                     tools:visibility="visible">
 
                     <ImageView
                         android:id="@+id/iv_device_chip_icon"
-                        android:layout_width="13dp"
-                        android:layout_height="13dp"
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
                         android:contentDescription="出声设备"
                         android:src="@drawable/ic_sync_device" />
 
                     <TextView
                         android:id="@+id/tv_device_chip_name"
+                        android:visibility="gone"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="5dp"
@@ -182,19 +181,20 @@
                 <androidx.appcompat.widget.AppCompatImageButton
                     hit="@{true}"
                     android:id="@+id/btn_play"
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
-                    android:layout_marginEnd="2dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:layout_marginEnd="6dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:padding="8dp"
                     android:src="@drawable/baseline_play_arrow_24"
                     app:layout_constraintBottom_toBottomOf="@id/music_cover"
-                    app:layout_constraintEnd_toStartOf="@id/btn_next"
+                    app:layout_constraintEnd_toEndOf="parent"
                     app:layout_constraintTop_toTopOf="@id/music_cover" />
 
                 <androidx.appcompat.widget.AppCompatImageButton
                     hit="@{true}"
                     android:id="@+id/btn_next"
+                    android:visibility="gone"
                     android:layout_width="44dp"
                     android:layout_height="44dp"
                     android:layout_marginEnd="8dp"
@@ -240,7 +240,7 @@
                     android:layout_height="40dp"
                     android:layout_marginStart="20dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
-                    android:src="@drawable/baseline_close_24"
+                    android:src="@drawable/ic_player_collapse"
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintTop_toTopOf="parent" />
 
@@ -255,17 +255,17 @@
                     android:paddingBottom="0dp"
                     app:tabBackground="@null"
                     android:clipToPadding="false"
-                    app:tabIndicator="@drawable/selected_chip_background"
-                    app:tabIndicatorColor="?colorSecondaryContainer"
-                    app:tabIndicatorFullWidth="true"
-                    app:tabIndicatorGravity="stretch"
+                    app:tabIndicatorColor="?attr/colorOnSurface"
+                    app:tabIndicatorFullWidth="false"
+                    app:tabIndicatorHeight="2dp"
+                    app:tabIndicatorGravity="bottom"
                     app:tabMinWidth="0dp"
                     app:tabMode="fixed"
                     app:tabGravity="center"
-                    app:tabPaddingEnd="30dp"
-                    app:tabPaddingStart="30dp"
+                    app:tabPaddingEnd="20dp"
+                    app:tabPaddingStart="20dp"
                     app:tabRippleColor="@null"
-                    app:tabSelectedTextColor="?colorOnSecondaryContainer"
+                    app:tabSelectedTextColor="?attr/colorOnSurface"
                     app:tabTextColor="?attr/colorOnSurfaceVariant"
                     app:tabTextAppearance="@style/TabTextAppearance">
 

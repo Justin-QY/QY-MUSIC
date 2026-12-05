@@ -38,7 +38,6 @@ import com.qymusic.app.ui.fragment.HomeFragmentDirections
 import com.qymusic.app.utils.SpUtils.getRequired
 import com.qymusic.app.utils.SpUtils.put
 import com.qymusic.app.utils.getMusicInfo
-import com.qymusic.app.utils.startAnimation
 import com.qymusic.app.utils.startPlayback
 
 /**
@@ -192,8 +191,8 @@ class MusicPlayFragment :
     binding.root.addOnLayoutChangeListener { view, _, top, _, bottom, _, _, _, _ ->
       val density = resources.displayMetrics.density
       val fontScale = resources.configuration.fontScale
-      val reserved = (340f + 90f * (fontScale - 1f).coerceAtLeast(0f)) * density
-      val size = minOf(280f * density, view.width - 64f * density,
+      val reserved = (290f + 90f * (fontScale - 1f).coerceAtLeast(0f)) * density
+      val size = minOf(360f * density, view.width - 48f * density,
         (bottom - top - reserved).coerceAtLeast(64f * density)).toInt()
       if (binding.musicCover.layoutParams.height != size) {
         binding.musicCover.layoutParams = binding.musicCover.layoutParams.apply {
@@ -203,7 +202,7 @@ class MusicPlayFragment :
       }
     }
     binding.vm = mainViewModel
-    binding.lifecycleOwner = this
+    binding.lifecycleOwner = viewLifecycleOwner
 
     binding.musicArtist.setOnClickListener {
       if (musicModel.artistId == 0L) return@setOnClickListener
@@ -380,18 +379,18 @@ class MusicPlayFragment :
     val synced = SPConfig.isAccountLoggedIn() && SyncRepository.isJoined
     val remote = if (synced) SyncRepository.remoteInfo(snapshot) else null
 
-    binding.syncChip.isVisible = synced
-    if (synced) {
+    binding.syncChip.isVisible = true
+    run {
       // 设备胶囊：本机出声时淡淡的，别的设备出声时高亮
       binding.tvSyncDevice.text = if (remote == null) {
-        "本机正在出声"
+        "本机"
       } else {
-        "正在由「${remote.deviceName}」出声"
+        remote.deviceName
       }
       binding.ivSyncDevice.setImageResource(
         SyncUi.iconFor(remote?.deviceId, SyncRepository.snapshot.value)
       )
-      SyncUi.styleChip(binding.syncChip, binding.ivSyncDevice, binding.tvSyncDevice, remote != null)
+      SyncUi.stylePlayerDevice(binding.syncChip, binding.ivSyncDevice, binding.tvSyncDevice, remote != null)
     }
 
     val wasRemote = remoteInfo != null
@@ -445,15 +444,13 @@ class MusicPlayFragment :
         tag = target
         icon = AppCompatResources.getDrawable(
           requireContext(),
-          if (playing) R.drawable.play_anim else R.drawable.pause_anim
+          if (playing) R.drawable.baseline_pause_24 else R.drawable.baseline_play_arrow_24
         )
         background = AppCompatResources.getDrawable(
           requireContext(),
-          if (playing) R.drawable.bg_play_anim else R.drawable.bg_pause_anim
+          R.drawable.bg_player_circle
         )
       }
-      icon.startAnimation()
-      background.startAnimation()
     }
   }
 
@@ -661,22 +658,19 @@ class MusicPlayFragment :
         // 设置为播放的状态
         if (tag != TAG_PLAY) {
           tag = TAG_PLAY
-          icon = AppCompatResources.getDrawable(requireContext(), R.drawable.play_anim)
-          background = AppCompatResources.getDrawable(requireContext(), R.drawable.bg_play_anim)
+          icon = AppCompatResources.getDrawable(requireContext(), R.drawable.baseline_pause_24)
+          background = AppCompatResources.getDrawable(requireContext(), R.drawable.bg_player_circle)
         }
         runProgress()
       } else {
         // 设置为暂停的状态
         if (tag != TAG_PAUSE) {
           tag = TAG_PAUSE
-          icon = AppCompatResources.getDrawable(requireContext(), R.drawable.pause_anim)
-          background = AppCompatResources.getDrawable(requireContext(), R.drawable.bg_pause_anim)
+          icon = AppCompatResources.getDrawable(requireContext(), R.drawable.baseline_play_arrow_24)
+          background = AppCompatResources.getDrawable(requireContext(), R.drawable.bg_player_circle)
         }
         isRunningProgress = false
       }
-      // 开始动画
-      icon.startAnimation()
-      background.startAnimation()
     }
   }
 
