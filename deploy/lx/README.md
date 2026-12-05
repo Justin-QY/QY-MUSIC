@@ -17,10 +17,11 @@
 
 > `quandou` 上游接口已全部失效（持续返回 403 / JSON 错误），已从源码删除。
 
-## 当前外置脚本（本目录）
+## 当前外置脚本（服务器 `/opt/qy-music/lx`）
 
-- `xinghai.js` 星海音乐源 v3.2.19
-- `dialen.js` Dialen 音源 v1.0.3
+- `xinghai.js` 星海音乐源 **v3.2.22**
+- `stellarwave.js` **椰子音源 春·清明**（覆盖内置的新星澜 0.0.14，id 仍为 `stellarwave`）
+- `dialen.js` Dialen 音源 **v1.0.3**
 
 外置脚本会覆盖同名内置脚本；不需要时直接删文件并调用 `/lx/reload`。
 
