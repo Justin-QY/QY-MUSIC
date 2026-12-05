@@ -37,96 +37,6 @@ object SPConfig {
   const val KUGOU_NICKNAME = "kugou_nickname"
   const val KUGOU_AVATAR = "kugou_avatar"
 
-  // ------------------------------------------------------------------ 跨设备同步
-
-  const val SYNC_DEVICE_ID = "sync_device_id"
-  const val SYNC_SESSION_ID = "sync_session_id"
-  const val SYNC_TOKEN = "sync_token"
-  const val SYNC_DEVICE_NAME = "sync_device_name"
-
-  /** 设备 ID 首次生成后固定，用来区分手机 / 电脑 */
-  @JvmStatic
-  fun syncDeviceId(): String {
-    val saved = SYNC_DEVICE_ID.getRequired("")
-    if (saved.isNotBlank()) return saved
-    val id = java.util.UUID.randomUUID().toString().replace("-", "")
-    SYNC_DEVICE_ID put id
-    return id
-  }
-
-  @JvmStatic
-  fun syncSessionId(): String = SYNC_SESSION_ID.getRequired("")
-
-  @JvmStatic
-  fun syncToken(): String = SYNC_TOKEN.getRequired("")
-
-  @JvmStatic
-  fun syncDeviceName(): String = SYNC_DEVICE_NAME.getRequired("")
-
-  @JvmStatic
-  fun saveSyncSession(sessionId: String, token: String) {
-    SYNC_SESSION_ID put sessionId
-    SYNC_TOKEN put token
-  }
-
-  @JvmStatic
-  fun saveSyncDeviceName(name: String) {
-    SYNC_DEVICE_NAME put name
-  }
-
-  @JvmStatic
-  fun clearSyncSession() {
-    SYNC_SESSION_ID put ""
-    SYNC_TOKEN put ""
-  }
-
-  @JvmStatic
-  fun hasSyncSession(): Boolean = syncSessionId().isNotBlank() && syncToken().isNotBlank()
-
-  // ------------------------------------------------------------------ QY 账号（邮箱登录）
-
-  const val ACCOUNT_TOKEN = "account_token"
-  const val ACCOUNT_EMAIL = "account_email"
-  const val ACCOUNT_EXPIRES_AT = "account_expires_at"
-
-  @JvmStatic
-  fun accountToken(): String = ACCOUNT_TOKEN.getRequired("")
-
-  @JvmStatic
-  fun accountEmail(): String = ACCOUNT_EMAIL.getRequired("")
-
-  @JvmStatic
-  fun accountExpiresAt(): Long = ACCOUNT_EXPIRES_AT.getRequired(0L)
-
-  @JvmStatic
-  fun saveAccount(token: String, email: String, expiresAt: Long) {
-    ACCOUNT_TOKEN put token
-    ACCOUNT_EMAIL put email
-    ACCOUNT_EXPIRES_AT put expiresAt
-  }
-
-  @JvmStatic
-  fun clearAccount() {
-    ACCOUNT_TOKEN put ""
-    ACCOUNT_EMAIL put ""
-    ACCOUNT_EXPIRES_AT put 0L
-  }
-
-  @JvmStatic
-  fun isAccountLoggedIn(): Boolean = accountToken().isNotBlank()
-
-  /** 平台登录态云同步的时间戳，用来判断云端和本地谁更新 */
-  const val CREDENTIAL_UPDATED_AT_PREFIX = "credential_updated_at_"
-
-  @JvmStatic
-  fun credentialUpdatedAt(platform: String): Long =
-    (CREDENTIAL_UPDATED_AT_PREFIX + platform).getRequired(0L)
-
-  @JvmStatic
-  fun setCredentialUpdatedAt(platform: String, value: Long) {
-    (CREDENTIAL_UPDATED_AT_PREFIX + platform) put value
-  }
-
   @JvmStatic
   fun qqCookie(): String = QQ_COOKIE.getRequired("")
 
@@ -144,7 +54,6 @@ object SPConfig {
     QQ_UIN put uin
     QQ_NICKNAME put nickname
     QQ_AVATAR put avatar
-    com.qymusic.app.account.CredentialSync.upload("qq")
   }
 
   fun clearQqLogin() {
@@ -152,7 +61,6 @@ object SPConfig {
     QQ_UIN put ""
     QQ_NICKNAME put ""
     QQ_AVATAR put ""
-    com.qymusic.app.account.CredentialSync.remove("qq")
   }
 
   fun kugouCookie(): String = KUGOU_COOKIE.getRequired("")
@@ -170,7 +78,6 @@ object SPConfig {
     KUGOU_UID put uid
     KUGOU_NICKNAME put nickname
     KUGOU_AVATAR put avatar
-    com.qymusic.app.account.CredentialSync.upload("kg")
   }
 
   fun clearKugouLogin() {
@@ -178,7 +85,6 @@ object SPConfig {
     KUGOU_UID put 0L
     KUGOU_NICKNAME put ""
     KUGOU_AVATAR put ""
-    com.qymusic.app.account.CredentialSync.remove("kg")
   }
 
   // ------------------------------------------------------------------ 底部导航
@@ -438,7 +344,6 @@ object SPConfig {
     NETEASE_UID put uid
     NETEASE_NICKNAME put nickname
     NETEASE_AVATAR put avatar
-    com.qymusic.app.account.CredentialSync.upload("wy")
   }
 
   fun clearNeteaseLogin() {
@@ -446,7 +351,6 @@ object SPConfig {
     NETEASE_UID put 0L
     NETEASE_NICKNAME put ""
     NETEASE_AVATAR put ""
-    com.qymusic.app.account.CredentialSync.remove("wy")
   }
 
   /**

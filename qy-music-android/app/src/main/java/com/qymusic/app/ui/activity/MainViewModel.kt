@@ -32,10 +32,6 @@ class MainViewModel : ViewModel() {
   /** 当前页面是否允许展示底部播放栏（由导航目的地决定） */
   private var bottomBarAllowed = true
 
-  /** 是否有别的设备在出声：这时底栏 / 播放页显示的是那台设备的歌 */
-  private val _remoteActive = MutableStateFlow(false)
-  val remoteActive: StateFlow<Boolean> = _remoteActive.asStateFlow()
-
   private val _repeatMode = MutableStateFlow(Player.REPEAT_MODE_ALL)
   val repeatMode: StateFlow<Int> = _repeatMode.asStateFlow()
 
@@ -56,7 +52,7 @@ class MainViewModel : ViewModel() {
 
   fun changeBottomBarExpand(isExpanded: Boolean = false) {
     // 没有开始播放任何歌曲时不展开播放面板
-    if (isExpanded && !hasMusicStarted() && !_remoteActive.value) {
+    if (isExpanded && !hasMusicStarted()) {
       return
     }
     _bottomBarUIState.update {
@@ -65,22 +61,11 @@ class MainViewModel : ViewModel() {
   }
 
   /**
-   * 别的设备在出声时也要显示底栏（显示那台设备正在放的歌，并做遥控）。
-   */
-  fun updateRemoteActive(active: Boolean) {
-    if (_remoteActive.value == active) {
-      return
-    }
-    _remoteActive.value = active
-    syncBottomBarState()
-  }
-
-  /**
    * 底部播放栏只在「已经切到某首歌」之后显示，播放器启动前完全隐藏，
    * 避免冷启动时停在「请选择音乐播放」的占位状态。
    */
   private fun syncBottomBarState() {
-    val hasMusic = hasMusicStarted() || _remoteActive.value
+    val hasMusic = hasMusicStarted()
     _bottomBarUIState.update {
       BottomBarState(
         isVisible = bottomBarAllowed && hasMusic,
