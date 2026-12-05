@@ -50,12 +50,11 @@
             app:labelVisibilityMode="labeled"
             app:menu="@menu/menu_bottom_nav" />
 
-        <LinearLayout
+        <FrameLayout
             android:id="@+id/bottom_bar"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:background="@android:color/transparent"
-            android:orientation="vertical"
             app:behavior_draggable="true"
             app:behavior_draggableOnNestedScroll="true"
             app:behavior_hideable="false"
@@ -67,21 +66,18 @@
                 hit="@{true}"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:paddingBottom="6dp"
                 android:background="?attr/colorSurface">
-
-                <com.google.android.material.divider.MaterialDivider
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    app:layout_constraintEnd_toEndOf="parent"
-                    app:layout_constraintStart_toStartOf="parent"
-                    app:layout_constraintTop_toTopOf="parent" />
 
                 <ImageView
                     android:id="@+id/music_cover"
-                    android:layout_width="50dp"
-                    android:layout_height="50dp"
-                    android:layout_marginVertical="7dp"
-                    android:layout_marginStart="20dp"
+                    android:layout_width="46dp"
+                    android:layout_height="46dp"
+                    android:layout_marginStart="16dp"
+                    android:layout_marginTop="9dp"
+                    android:layout_marginBottom="9dp"
+                    android:scaleType="centerCrop"
+                    app:layout_constraintBottom_toTopOf="@id/device_chip"
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintTop_toTopOf="parent"
                     tools:src="@tools:sample/avatars" />
@@ -91,39 +87,94 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="12dp"
-                    android:layout_marginEnd="10dp"
-                    android:maxLines="1"
+                    android:layout_marginEnd="6dp"
                     android:ellipsize="end"
+                    android:maxLines="1"
                     android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
+                    android:textColor="?attr/colorOnSurface"
                     android:textSize="14sp"
                     app:layout_constraintBottom_toTopOf="@id/music_artist"
-                    app:layout_constraintEnd_toStartOf="@id/btn_favorite"
+                    app:layout_constraintEnd_toStartOf="@id/btn_play"
+                    app:layout_constraintHorizontal_bias="0.0"
                     app:layout_constraintStart_toEndOf="@id/music_cover"
                     app:layout_constraintTop_toTopOf="@id/music_cover"
+                    app:layout_constraintVertical_chainStyle="packed"
                     tools:text="@string/app_name" />
 
                 <TextView
                     android:id="@+id/music_artist"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:maxLines="1"
+                    android:layout_marginTop="1dp"
                     android:ellipsize="end"
-                    android:textAppearance="@style/TextAppearance.Material3.BodySmall"
-                    android:textSize="11sp"
+                    android:maxLines="1"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textSize="12sp"
                     app:layout_constraintBottom_toBottomOf="@id/music_cover"
                     app:layout_constraintEnd_toEndOf="@id/music_name"
                     app:layout_constraintStart_toStartOf="@id/music_name"
                     app:layout_constraintTop_toBottomOf="@id/music_name"
                     tools:text="@string/app_name" />
 
+                <!-- 设备胶囊：登录账号并接入同步后显示，点一下切换由谁出声 -->
+                <LinearLayout
+                    android:id="@+id/device_chip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_device_chip"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="10dp"
+                    android:visibility="gone"
+                    android:layout_marginStart="74dp" android:layout_marginTop="0dp"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintTop_toBottomOf="@id/music_cover" app:layout_constraintBottom_toBottomOf="parent"
+                    tools:visibility="visible">
+
+                    <ImageView
+                        android:id="@+id/iv_device_chip_icon"
+                        android:layout_width="13dp"
+                        android:layout_height="13dp"
+                        android:contentDescription="出声设备"
+                        android:src="@drawable/ic_sync_device" />
+
+                    <TextView
+                        android:id="@+id/tv_device_chip_name"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="5dp"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:maxWidth="220dp"
+                        android:textSize="11sp"
+                        tools:text="本机" />
+
+                </LinearLayout>
+
                 <androidx.appcompat.widget.AppCompatImageButton
                     hit="@{true}"
                     android:id="@+id/btn_favorite"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="12dp"
+                    android:visibility="gone" android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginEnd="2dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
+                    android:padding="8dp"
                     android:src="@drawable/ic_favorite"
+                    app:layout_constraintBottom_toBottomOf="@id/music_cover"
+                    app:layout_constraintEnd_toStartOf="@id/device_chip"
+                    app:layout_constraintTop_toTopOf="@id/music_cover" />
+
+                <androidx.appcompat.widget.AppCompatImageButton
+                    hit="@{true}"
+                    android:id="@+id/btn_prev"
+                    android:visibility="gone" android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="上一首"
+                    android:padding="8dp"
+                    android:src="@drawable/baseline_skip_previous_24"
                     app:layout_constraintBottom_toBottomOf="@id/music_cover"
                     app:layout_constraintEnd_toStartOf="@id/btn_play"
                     app:layout_constraintTop_toTopOf="@id/music_cover" />
@@ -131,11 +182,26 @@
                 <androidx.appcompat.widget.AppCompatImageButton
                     hit="@{true}"
                     android:id="@+id/btn_play"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="20dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_marginEnd="2dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
+                    android:padding="8dp"
                     android:src="@drawable/baseline_play_arrow_24"
+                    app:layout_constraintBottom_toBottomOf="@id/music_cover"
+                    app:layout_constraintEnd_toStartOf="@id/btn_next"
+                    app:layout_constraintTop_toTopOf="@id/music_cover" />
+
+                <androidx.appcompat.widget.AppCompatImageButton
+                    hit="@{true}"
+                    android:id="@+id/btn_next"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:layout_marginEnd="8dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="下一首"
+                    android:padding="8dp"
+                    android:src="@drawable/baseline_skip_next_24"
                     app:layout_constraintBottom_toBottomOf="@id/music_cover"
                     app:layout_constraintEnd_toEndOf="parent"
                     app:layout_constraintTop_toTopOf="@id/music_cover" />
@@ -159,14 +225,13 @@
             </androidx.constraintlayout.widget.ConstraintLayout>
 
             <androidx.constraintlayout.widget.ConstraintLayout
-                android:layout_marginTop="-32dp"
+                android:layout_marginTop="0dp"
                 android:translationZ="-10dp"
                 android:alpha="0"
                 android:id="@+id/main_player"
                 android:background="?attr/colorSurface"
                 android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1">
+                android:layout_height="match_parent">
 
                 <ImageButton
                     android:id="@+id/btn_close"
@@ -210,14 +275,14 @@
                     android:id="@+id/vp_music"
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintEnd_toEndOf="parent"
-                    app:layout_constraintTop_toBottomOf="@id/btn_close"
+                    app:layout_constraintTop_toBottomOf="@id/tab"
                     app:layout_constraintBottom_toBottomOf="parent"
                     android:layout_width="0dp"
                     android:layout_height="0dp" />
 
             </androidx.constraintlayout.widget.ConstraintLayout>
 
-        </LinearLayout>
+        </FrameLayout>
 
     </androidx.coordinatorlayout.widget.CoordinatorLayout>
 </layout>

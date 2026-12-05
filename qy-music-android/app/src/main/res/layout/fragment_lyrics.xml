@@ -2,10 +2,11 @@
 <layout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
-    <FrameLayout
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:orientation="vertical">
+        android:orientation="vertical"
+        android:background="?attr/colorSurface">
 
         <com.dirror.lyricviewx.LyricViewX
             android:nestedScrollingEnabled="true"
@@ -13,10 +14,29 @@
             app:lrcCurrentTextColor="?attr/colorPrimary"
             android:id="@+id/lyricViewX"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
             app:lrcPadding="16dp">
         </com.dirror.lyricviewx.LyricViewX>
 
-    </FrameLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="64dp"
+            android:gravity="center" android:orientation="horizontal" android:paddingHorizontal="16dp">
+            <ImageButton android:id="@+id/lyric_devices" android:layout_width="48dp" android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless" android:src="@drawable/ic_sync_device"
+                android:contentDescription="选择出声设备" app:tint="?attr/colorPrimary" />
+            <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+            <ImageButton android:id="@+id/lyric_prev" android:layout_width="56dp" android:layout_height="56dp"
+                android:background="?attr/selectableItemBackgroundBorderless" android:src="@drawable/baseline_skip_previous_24"
+                android:contentDescription="上一首" app:tint="?attr/colorOnSurface" />
+            <ImageButton android:id="@+id/lyric_play" android:layout_width="56dp" android:layout_height="56dp"
+                android:background="@drawable/bg_icon_circle" android:src="@drawable/baseline_play_arrow_24"
+                android:contentDescription="播放或暂停" app:tint="?attr/colorPrimary" />
+            <ImageButton android:id="@+id/lyric_next" android:layout_width="56dp" android:layout_height="56dp"
+                android:background="?attr/selectableItemBackgroundBorderless" android:src="@drawable/baseline_skip_next_24"
+                android:contentDescription="下一首" app:tint="?attr/colorOnSurface" />
+            <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+            <Space android:layout_width="48dp" android:layout_height="1dp" />
+        </LinearLayout>
+    </LinearLayout>
 
 </layout>

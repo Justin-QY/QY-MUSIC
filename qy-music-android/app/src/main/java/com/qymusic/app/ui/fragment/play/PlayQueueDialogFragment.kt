@@ -29,6 +29,8 @@ import com.qymusic.app.databinding.FragmentPlayQueueBinding
 import com.qymusic.app.model.MusicModel
 import com.qymusic.app.service.MusicService
 import com.qymusic.app.utils.getMusicInfo
+import com.qymusic.app.sync.SyncRepository
+import com.qymusic.app.sync.SyncTrack
 
 /**
  * 播放队列。
@@ -46,6 +48,26 @@ class PlayQueueDialogFragment : EngineBottomSheetDialogFragment<FragmentPlayQueu
   private lateinit var mediaController: MediaController
 
   private lateinit var touchHelper: ItemTouchHelper
+  private var sharedVersion = -1L
+  private var editingSharedQueue = false
+
+  private fun saveSharedQueue() {
+    val snapshot = SyncRepository.snapshot.value ?: return
+    val models = queueModels().toList()
+    val selected = models.indexOfFirst { it.isSelected }.coerceAtLeast(0)
+    viewLifecycleOwner.lifecycleScope.launch {
+      SyncRepository.command("setQueue", queue = models.map { SyncTrack.from(it) }, index = selected,
+        positionMs = SyncRepository.remoteInfo()?.positionMs ?: snapshot.state.positionMs, playing = snapshot.state.playing)
+    }
+  }
+
+  private suspend fun reloadSharedQueue(scroll: Boolean) {
+    val queue = SyncRepository.refreshQueue() ?: return
+    if (!SyncRepository.isJoined || view == null || editingSharedQueue) return
+    sharedVersion = queue.version
+    binding.playListRv.models = queue.queue.map { it.toMusicModel() }.toMutableList()
+    syncCurrentSelection(scroll)
+  }
 
   override fun onCreateView(
     inflater: LayoutInflater,
@@ -69,6 +91,7 @@ class PlayQueueDialogFragment : EngineBottomSheetDialogFragment<FragmentPlayQueu
     val controllerFuture = MediaController.Builder(requireContext(), sessionToken).buildAsync()
     controllerFuture.addListener(
       {
+        if (view == null) { controllerFuture.get().release(); return@addListener }
         mediaController = controllerFuture.get()
         mediaController.removeListener(this)
         mediaController.addListener(this)
@@ -79,6 +102,14 @@ class PlayQueueDialogFragment : EngineBottomSheetDialogFragment<FragmentPlayQueu
       },
       MoreExecutors.directExecutor()
     )
+    viewLifecycleOwner.lifecycleScope.launch {
+      SyncRepository.snapshot.collect { snapshot ->
+        if (snapshot != null && !editingSharedQueue) {
+          if (snapshot.state.queueVersion != sharedVersion) reloadSharedQueue(true)
+          else syncCurrentSelection(false)
+        }
+      }
+    }
   }
 
   override fun initView() {
@@ -103,6 +134,11 @@ class PlayQueueDialogFragment : EngineBottomSheetDialogFragment<FragmentPlayQueu
       addType<MusicModel>(R.layout.item_queue_music)
 
       R.id.item_music.onClick {
+        if (SyncRepository.isJoined) {
+          val index = modelPosition
+          viewLifecycleOwner.lifecycleScope.launch { SyncRepository.command("playIndex", index = index) }
+          return@onClick
+        }
         if (!::mediaController.isInitialized) {
           return@onClick
         }
@@ -121,6 +157,10 @@ class PlayQueueDialogFragment : EngineBottomSheetDialogFragment<FragmentPlayQueu
 
   /** 从 MediaController 重新读取队列，用于首次进入 */
   private fun reloadQueue(scrollToCurrent: Boolean) {
+    if (SyncRepository.isJoined) {
+      viewLifecycleOwner.lifecycleScope.launch { reloadSharedQueue(scrollToCurrent) }
+      return
+    }
     if (!::mediaController.isInitialized) {
       return
     }
@@ -158,7 +198,8 @@ class PlayQueueDialogFragment : EngineBottomSheetDialogFragment<FragmentPlayQueu
           return false
         }
         val models = queueModels()
-        mediaController.moveMediaItem(from, to)
+        if (SyncRepository.isJoined) editingSharedQueue = true
+        else mediaController.moveMediaItem(from, to)
         models.add(to, models.removeAt(from))
         recyclerView.adapter?.notifyItemMoved(from, to)
         return true
@@ -177,7 +218,8 @@ class PlayQueueDialogFragment : EngineBottomSheetDialogFragment<FragmentPlayQueu
         viewHolder: RecyclerView.ViewHolder,
       ): Int {
         // 至少保留一首，避免把正在播放的歌滑掉后队列清空
-        return if (::mediaController.isInitialized && mediaController.mediaItemCount <= 1) {
+        return if ((SyncRepository.isJoined && queueModels().size <= 1) ||
+            (!SyncRepository.isJoined && ::mediaController.isInitialized && mediaController.mediaItemCount <= 1)) {
           0
         } else {
           super.getSwipeDirs(recyclerView, viewHolder)
@@ -191,6 +233,10 @@ class PlayQueueDialogFragment : EngineBottomSheetDialogFragment<FragmentPlayQueu
         viewHolder: RecyclerView.ViewHolder,
       ) {
         super.clearView(recyclerView, viewHolder)
+        if (editingSharedQueue) {
+          editingSharedQueue = false
+          saveSharedQueue()
+        }
         recyclerView.post { syncCurrentSelection(scroll = false) }
       }
     }
@@ -200,6 +246,16 @@ class PlayQueueDialogFragment : EngineBottomSheetDialogFragment<FragmentPlayQueu
   }
 
   private fun removeAt(position: Int) {
+    if (SyncRepository.isJoined) {
+      val models = queueModels()
+      if (models.size <= 1 || position !in models.indices) { reloadQueue(false); return }
+      val removedCurrent = models[position].isSelected
+      models.removeAt(position)
+      if (removedCurrent) models[position.coerceAtMost(models.lastIndex)].isSelected = true
+      binding.playListRv.adapter?.notifyItemRemoved(position)
+      saveSharedQueue()
+      return
+    }
     if (!::mediaController.isInitialized ||
       position !in queueModels().indices
     ) {
@@ -238,7 +294,8 @@ class PlayQueueDialogFragment : EngineBottomSheetDialogFragment<FragmentPlayQueu
     if (models.isEmpty()) {
       return
     }
-    val current = mediaController.currentMediaItemIndex
+    val current = if (SyncRepository.isJoined) SyncRepository.snapshot.value?.state?.index ?: 0
+      else mediaController.currentMediaItemIndex
     // 只刷新选中项变化的两行，避免整表重绑
     val previous = models.indexOfFirst { it.isSelected }
     models.forEachIndexed { index, model ->

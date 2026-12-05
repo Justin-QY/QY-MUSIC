@@ -46,10 +46,48 @@ fn platform_label(source: &str) -> &'static str {
     }
 }
 
-#[derive(Clone)]
 pub struct Api {
     http: reqwest::Client,
     catalog_source: String,
+    /// QY 账号登录凭证。同步请求带上它，服务端用来核对「这个同步会话属于当前登录的账号」
+    account_token: std::sync::Arc<std::sync::Mutex<String>>,
+}
+
+// 后台请求固定使用发起时的账号。切换账号不能改变正在发送的旧会话请求头。
+impl Clone for Api {
+    fn clone(&self) -> Self {
+        Self {
+            http: self.http.clone(),
+            catalog_source: self.catalog_source.clone(),
+            account_token: std::sync::Arc::new(std::sync::Mutex::new(self.account_token())),
+        }
+    }
+}
+
+impl Api {
+    /// 登录成功 / 退出登录时更新
+    pub fn set_account_token(&self, token: &str) {
+        if let Ok(mut slot) = self.account_token.lock() {
+            *slot = token.trim().to_string();
+        }
+    }
+
+    pub fn account_token(&self) -> String {
+        self.account_token
+            .lock()
+            .map(|slot| slot.clone())
+            .unwrap_or_default()
+    }
+
+    fn account_header(&self) -> Option<String> {
+        let token = self.account_token();
+        if token.is_empty() {
+            None
+        } else {
+            Some(format!("Bearer {token}"))
+        }
+    }
+
 }
 
 fn now_ms() -> u128 {
@@ -77,6 +115,7 @@ impl Api {
         Self {
             http,
             catalog_source: catalog_source.to_string(),
+            account_token: std::sync::Arc::new(std::sync::Mutex::new(String::new())),
         }
     }
 
@@ -397,6 +436,75 @@ impl Api {
         self.get(&path, query).await
     }
 
+    /// 边下载边写盘：每收到一块就落盘并更新进度，播放器可以立刻从文件里读已写入的部分。
+    ///
+    /// 先写到 `dest.part`，全部下完再改名为 `dest`，避免中途退出后把半截文件当成完整缓存。
+    pub async fn download_streamed(
+        &self,
+        url: &str,
+        dest: &Path,
+        state: std::sync::Arc<crate::audio::DownloadState>,
+    ) -> Result<(), String> {
+        use std::sync::atomic::Ordering;
+        let mut resp = self
+            .http
+            .get(url)
+            .send()
+            .await
+            .map_err(|e| format!("请求失败：{e}"))?;
+        let status = resp.status();
+        if !status.is_success() {
+            return Err(format!("下载失败，HTTP {status}"));
+        }
+        if let Some(len) = resp.content_length() {
+            state.total.store(len, Ordering::SeqCst);
+        }
+        if let Some(parent) = dest.parent() {
+            tokio::fs::create_dir_all(parent)
+                .await
+                .map_err(|e| format!("创建目录失败：{e}"))?;
+        }
+        let mut part = dest.to_path_buf();
+        part.set_extension("part");
+        let _ = tokio::fs::remove_file(&part).await;
+        let mut file = tokio::fs::File::create(&part)
+            .await
+            .map_err(|e| format!("创建缓存文件失败：{e}"))?;
+        let mut written = 0u64;
+        loop {
+            let chunk = resp
+                .chunk()
+                .await
+                .map_err(|e| format!("下载音频失败：{e}"))?;
+            let Some(chunk) = chunk else {
+                break;
+            };
+            if chunk.is_empty() {
+                continue;
+            }
+            use tokio::io::AsyncWriteExt;
+            file.write_all(&chunk)
+                .await
+                .map_err(|e| format!("写入缓存失败：{e}"))?;
+            file.flush()
+                .await
+                .map_err(|e| format!("写入缓存失败：{e}"))?;
+            written += chunk.len() as u64;
+            state.len.store(written, Ordering::SeqCst);
+            state.started.store(true, Ordering::SeqCst);
+        }
+        if written < 1024 {
+            let _ = tokio::fs::remove_file(&part).await;
+            return Err("音频地址无效".to_string());
+        }
+        let _ = tokio::fs::remove_file(dest).await;
+        tokio::fs::rename(&part, dest)
+            .await
+            .map_err(|e| format!("保存缓存失败：{e}"))?;
+        state.done.store(true, Ordering::SeqCst);
+        Ok(())
+    }
+
     pub async fn download(&self, url: &str, dest: &Path) -> Result<(), String> {
         let resp = self
             .http
@@ -653,6 +761,9 @@ impl Api {
     ) -> Result<T, String> {
         let url = format!("{BASE_API}{path}");
         let mut req = self.http.get(&url).header("X-Sync-Token", token);
+        if let Some(account) = self.account_header() {
+            req = req.header("Authorization", account);
+        }
         if !query.is_empty() {
             req = req.query(&query);
         }
@@ -686,11 +797,15 @@ impl Api {
         token: &str,
     ) -> Result<T, String> {
         let url = format!("{BASE_API}{path}");
-        let resp = self
+        let mut builder = self
             .http
             .post(&url)
             .header("X-Sync-Token", token)
-            .json(&body)
+            .json(&body);
+        if let Some(account) = self.account_header() {
+            builder = builder.header("Authorization", account);
+        }
+        let resp = builder
             .send()
             .await
             .map_err(|e| format!("网络错误：{e}"))?;

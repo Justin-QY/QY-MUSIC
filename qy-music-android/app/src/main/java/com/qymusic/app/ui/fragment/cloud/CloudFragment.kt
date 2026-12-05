@@ -96,6 +96,7 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
         }
         val target = SPConfig.catalogSourceOf(loginPlatform)
         if (target == SPConfig.catalogSource()) {
+            reloadHomeWithNewCatalog()
             return
         }
         if (!isAdded || view == null) {
@@ -971,6 +972,7 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
                 }
                 toast("登录成功" + if (account?.nickname.isNullOrBlank()) "" else "：" + account.nickname)
                 onResult(true)
+                askSwitchCatalog(target)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {

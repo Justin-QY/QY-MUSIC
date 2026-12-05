@@ -292,6 +292,12 @@
         tools:layout="@layout/fragment_storage_manager" />
 
     <fragment
+        android:id="@+id/deviceSyncFragment"
+        android:name="com.qymusic.app.ui.fragment.setting.DeviceSyncFragment"
+        android:label="设备同步"
+        tools:layout="@layout/fragment_device_sync" />
+
+    <fragment
         android:id="@+id/moduleManagerFragment"
         android:name="com.qymusic.app.ui.fragment.setting.ModuleManagerFragment"
         android:label="云端管理"

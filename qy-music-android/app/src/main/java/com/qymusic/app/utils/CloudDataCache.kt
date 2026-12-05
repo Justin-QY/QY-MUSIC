@@ -38,10 +38,19 @@ object CloudDataCache {
         encodeDefaults = true
     }
 
-    fun likedKey(platform: String) = "liked:$platform"
-    fun playlistsKey(platform: String) = "playlists:$platform"
-    fun artistsKey(platform: String) = "artists:$platform"
-    const val DAILY_KEY = "daily"
+    private fun cookieOf(platform: String): String = when (platform) {
+            "qq" -> com.qymusic.app.config.SPConfig.qqCookie()
+            "kg", "kugou" -> com.qymusic.app.config.SPConfig.kugouCookie()
+            else -> com.qymusic.app.config.SPConfig.neteaseCookie()
+        }
+    private fun accountKey(cookie: String): String {
+        return java.security.MessageDigest.getInstance("SHA-256").digest(cookie.toByteArray())
+            .take(12).joinToString("") { "%02x".format(it) }
+    }
+    fun likedKey(platform: String, cookie: String = cookieOf(platform)) = "liked:$platform:${accountKey(cookie)}"
+    fun playlistsKey(platform: String, cookie: String = cookieOf(platform)) = "playlists:$platform:${accountKey(cookie)}"
+    fun artistsKey(platform: String, cookie: String = cookieOf(platform)) = "artists:$platform:${accountKey(cookie)}"
+    val DAILY_KEY: String get() = "daily:${com.qymusic.app.config.SPConfig.catalogSource()}"
 
     fun put(key: String, data: List<*>) {
         val filtered = data.filterNotNull()
@@ -94,7 +103,7 @@ object CloudDataCache {
             val data: List<Any>? = when {
                 key.startsWith("liked:") -> decode(file, ListSerializer(MusicModel.serializer()))
                 key.startsWith("artists:") -> decode(file, ListSerializer(ArtistModel.serializer()))
-                key.startsWith("playlists:") || key == DAILY_KEY ->
+                key.startsWith("playlists:") || key.startsWith("daily:") ->
                     decode(file, ListSerializer(PlayListModel.serializer()))
                 else -> null
             }
@@ -130,7 +139,7 @@ object CloudDataCache {
                     data.filterIsInstance<ArtistModel>()
                 )
             }.getOrNull()
-            key.startsWith("playlists:") || key == DAILY_KEY -> runCatching {
+            key.startsWith("playlists:") || key.startsWith("daily:") -> runCatching {
                 json.encodeToString(
                     ListSerializer(PlayListModel.serializer()),
                     data.filterIsInstance<PlayListModel>()

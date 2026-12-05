@@ -88,6 +88,11 @@ class QYMusicApplication : Application() {
     super.onCreate()
     context = this
 
+    // 已登录 QY 账号时启动就把云端平台登录态拉下来
+    if (com.qymusic.app.config.SPConfig.isAccountLoggedIn()) {
+      launchInApp { com.qymusic.app.account.CredentialSync.downloadAll() }
+    }
+
     // 应用用户选择的主题（-1 跟随系统 / 1 浅色 / 2 深色）
     AppCompatDelegate.setDefaultNightMode(com.qymusic.app.config.SPConfig.themeMode())
 

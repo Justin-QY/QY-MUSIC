@@ -3,17 +3,31 @@ package com.qymusic.app.ui.fragment.setting
 import android.content.Intent
 import android.view.View
 import android.graphics.Color
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.net.toUri
+import androidx.core.view.isVisible
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.drake.tooltip.toast
 import com.qymusic.app.BuildConfig
 import com.qymusic.app.R
+import com.qymusic.app.account.AccountRepository
 import com.qymusic.app.base.BaseMusicAppbarFragment
 import com.qymusic.app.config.SPConfig
 import com.qymusic.app.databinding.FragmentSettingBinding
 import com.qymusic.app.enums.MusicBridge
+import com.qymusic.app.sync.SyncRepository
+import com.qymusic.app.sync.SyncSnapshot
+import com.qymusic.app.sync.SyncUi
+import com.qymusic.app.ui.dialog.AccountSheet
 import com.qymusic.app.utils.AppUpdater
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * 设置页：按设计稿重组为「云端管理 / 界面设置 / 播放 / 播放音源 / 通用 / 关于与联系」
@@ -43,6 +57,7 @@ class SettingFragment : BaseMusicAppbarFragment<FragmentSettingBinding>(R.layout
         binding.itemStorageManager.setOnClickListener {
             navigateToDestination(R.id.storageManagerFragment)
         }
+        binding.itemDeviceSync.setOnClickListener { navigateToDestination(R.id.deviceSyncFragment) }
 
         binding.itemGeneralSettings.setOnClickListener {
             navigateToDestination(R.id.generalSettingsFragment)
@@ -86,7 +101,16 @@ class SettingFragment : BaseMusicAppbarFragment<FragmentSettingBinding>(R.layout
             "当前 ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · 点击检查"
         }
 
-
+        val snapshot = SyncRepository.snapshot.value
+        binding.tvDeviceSyncState.text = when {
+            !SPConfig.isAccountLoggedIn() -> "未登录账号"
+            snapshot == null -> "已登录 · 正在连接同步"
+            snapshot.state.activeDeviceId == SyncRepository.deviceId -> "已登录 · 本机正在出声"
+            else -> {
+                val active = snapshot.devices.firstOrNull { it.active }?.name ?: "无"
+                "已登录 · 正在由「$active」出声"
+            }
+        }
     }
 
     // ------------------------------------------------------------------ 关于

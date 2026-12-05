@@ -21,6 +21,8 @@ public class SyncRequest {
     private Long positionMs;
     private Integer index;
     private Boolean playing;
+    /** 出声设备已执行的命令版本，防止命令执行前的旧上报覆盖暂停/切歌。 */
+    private Long appliedCommandVersion;
     private String targetDeviceId;
 
     private SyncTrack track;

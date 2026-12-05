@@ -16,6 +16,9 @@ import com.qymusic.app.model.MusicModel
 import com.qymusic.app.utils.DownloadHelper
 import com.qymusic.app.utils.lyric.LyricUtils
 import java.io.FileReader
+import com.qymusic.app.sync.SyncRepository
+import com.qymusic.app.sync.SyncUi
+import com.qymusic.app.utils.startPlayback
 
 /**
  * 歌词
@@ -37,23 +40,52 @@ class LyricsFragment : BaseMusicNavFragment<FragmentLyricsBinding>(R.layout.frag
 
   /** 上一次加载歌词时的翻译开关，用于返回歌词页时按新设置重新拉取 */
   private var loadedWithTranslation = SPConfig.isLyricTranslationEnabled()
+  private var loadedTrack: String? = null
+  override fun openMediaController() = true
+
+  private fun control(type: String, position: Long? = null) {
+    if (SyncRepository.isJoined) {
+      viewLifecycleOwner.lifecycleScope.launch { SyncRepository.command(type, positionMs = position) }
+    } else {
+      when (type) {
+        "play" -> mediaController.startPlayback()
+        "pause" -> mediaController.pause()
+        "prev" -> mediaController.seekToPreviousMediaItem()
+        "next" -> mediaController.seekToNextMediaItem()
+        "seek" -> mediaController.seekTo(position ?: 0L)
+      }
+    }
+  }
+
+  private fun renderControls() {
+    val playing = SyncRepository.snapshot.value?.state?.playing ?: mainViewModel.isPlaying.value
+    binding.lyricPlay.setImageResource(if (playing) R.drawable.baseline_pause_24 else R.drawable.baseline_play_arrow_24)
+    binding.lyricPlay.contentDescription = if (playing) "暂停" else "播放"
+  }
 
   override fun initView() {
     binding.lyricViewX.setDraggable(true, object : OnPlayClickListener {
       override fun onPlayClick(time: Long): Boolean {
-        mainViewModel.updateCurrentPosition(time)
+        control("seek", time)
         return true
       }
     })
 
     applyLyricStyle()
+    binding.lyricDevices.setOnClickListener { SyncUi.showDevicePicker(requireContext()) }
+    binding.lyricPrev.setOnClickListener { control("prev") }
+    binding.lyricNext.setOnClickListener { control("next") }
+    binding.lyricPlay.setOnClickListener {
+      val playing = SyncRepository.snapshot.value?.state?.playing ?: mainViewModel.isPlaying.value
+      control(if (playing) "pause" else "play")
+    }
   }
 
   override fun initData() {
     // 跟随 View 生命周期：避免视图重建后重复订阅、重复拉取歌词
     viewLifecycleOwner.lifecycleScope.launch {
       mainViewModel.musicModel.collect {
-        if (it.id == 0L) {
+        if (it.id == 0L || SyncRepository.isRemoteActive) {
           return@collect
         }
         loadLyric(it)
@@ -62,9 +94,18 @@ class LyricsFragment : BaseMusicNavFragment<FragmentLyricsBinding>(R.layout.frag
 
     viewLifecycleOwner.lifecycleScope.launch {
       mainViewModel.currentPosition.collect {
-        binding.lyricViewX.updateTime(it)
+        if (!SyncRepository.isRemoteActive) binding.lyricViewX.updateTime(it)
       }
     }
+    viewLifecycleOwner.lifecycleScope.launch {
+      SyncRepository.snapshot.collect { snapshot ->
+        val remote = SyncRepository.remoteInfo(snapshot)
+        remote?.track?.let { loadLyric(it.toMusicModel()) }
+        remote?.let { binding.lyricViewX.updateTime(it.positionMs) }
+        renderControls()
+      }
+    }
+    viewLifecycleOwner.lifecycleScope.launch { mainViewModel.isPlaying.collect { renderControls() } }
 
   }
 
@@ -72,7 +113,7 @@ class LyricsFragment : BaseMusicNavFragment<FragmentLyricsBinding>(R.layout.frag
     super.onResume()
     // 从「设置 · 歌词设置」返回时，字号立即生效；翻译开关变化则重新拉一次歌词
     applyLyricStyle()
-    val current = mainViewModel.musicModel.value
+    val current = SyncRepository.remoteInfo()?.track?.toMusicModel() ?: mainViewModel.musicModel.value
     if (current.id != 0L && loadedWithTranslation != SPConfig.isLyricTranslationEnabled()) {
       loadLyric(current)
     }
@@ -102,7 +143,11 @@ class LyricsFragment : BaseMusicNavFragment<FragmentLyricsBinding>(R.layout.frag
   private fun loadLyric(model: MusicModel) {
     val context = context ?: return
     val withTranslation = SPConfig.isLyricTranslationEnabled()
+    val key = "${model.source}:${model.id}:${model.sourceId}:$withTranslation"
+    if (loadedTrack == key) return
+    loadedTrack = key
     job?.cancel()
+    binding.lyricViewX.loadLyric("[00:00.00]正在加载歌词")
 
     job = scopeNetLife {
 
@@ -119,12 +164,16 @@ class LyricsFragment : BaseMusicNavFragment<FragmentLyricsBinding>(R.layout.frag
         LyricUtils.getLyricContent(model)
       }
 
+      if (loadedTrack != key) return@scopeNetLife
       binding.lyricViewX.loadLyric(
         if (lyricContent.isBlank()) "[00:00.00]暂无歌词" else lyricContent
       )
       loadedWithTranslation = withTranslation
     }.catch { error ->
-      // toast("获取歌词失败")
+      if (loadedTrack == key) {
+        loadedTrack = null
+        binding.lyricViewX.loadLyric("[00:00.00]暂时无法获取歌词")
+      }
       Log.e(TAG, error.message.toString())
     }
   }

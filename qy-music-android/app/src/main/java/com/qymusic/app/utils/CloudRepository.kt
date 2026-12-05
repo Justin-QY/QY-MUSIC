@@ -28,39 +28,46 @@ object CloudRepository {
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Any()
     private val inFlight = mutableMapOf<String, Deferred<*>>()
+    private val generations = mutableMapOf<String, Long>()
 
     // ------------------------------------------------------------------ 对外
 
     suspend fun liked(platform: String): List<MusicModel> {
-        val key = CloudDataCache.likedKey(platform)
+        val cookie = cookieOf(platform)
+        val uid = uidOf(platform)
+        val key = CloudDataCache.likedKey(platform, cookie)
         if (CloudDataCache.isFresh(key)) {
             CloudDataCache.get<MusicModel>(key)?.let { return it }
         }
-        return shared(key) { fetchLiked(platform) }.await()
+        return shared(key) { fetchLiked(platform, cookie, uid) }.await()
     }
 
     suspend fun playlists(platform: String): List<PlayListModel> {
-        val key = CloudDataCache.playlistsKey(platform)
+        val cookie = cookieOf(platform)
+        val uid = uidOf(platform)
+        val key = CloudDataCache.playlistsKey(platform, cookie)
         if (CloudDataCache.isFresh(key)) {
             CloudDataCache.get<PlayListModel>(key)?.let { return it }
         }
-        return shared(key) { fetchPlaylists(platform) }.await()
+        return shared(key) { fetchPlaylists(platform, cookie, uid) }.await()
     }
 
     suspend fun artists(platform: String): List<ArtistModel> {
-        val key = CloudDataCache.artistsKey(platform)
+        val cookie = cookieOf(platform)
+        val key = CloudDataCache.artistsKey(platform, cookie)
         if (CloudDataCache.isFresh(key)) {
             CloudDataCache.get<ArtistModel>(key)?.let { return it }
         }
-        return shared(key) { fetchArtists(platform) }.await()
+        return shared(key) { fetchArtists(cookie) }.await()
     }
 
     suspend fun daily(): List<PlayListModel> {
         val key = CloudDataCache.DAILY_KEY
+        val url = Api.catalog(Api.PLAYLIST_RECOMMEND)
         if (CloudDataCache.isFresh(key)) {
             CloudDataCache.get<PlayListModel>(key)?.let { return it }
         }
-        return shared(key) { fetchDaily() }.await()
+        return shared(key) { fetchDaily(url) }.await()
     }
 
     /** 退出登录 / 换账号：清缓存并取消还在跑的请求，避免旧账号数据回填 */
@@ -72,7 +79,10 @@ object CloudRepository {
             CloudDataCache.artistsKey(platform),
         )
         synchronized(lock) {
-            keys.forEach { key -> inFlight.remove(key)?.cancel() }
+            keys.forEach { key ->
+                generations[key] = (generations[key] ?: 0L) + 1L
+                inFlight.remove(key)?.cancel()
+            }
         }
     }
 
@@ -85,11 +95,12 @@ object CloudRepository {
     ): Deferred<List<T>> =
         synchronized(lock) {
             inFlight[key]?.let { return@synchronized it as Deferred<List<T>> }
+            val generation = generations[key] ?: 0L
             val deferred = ioScope.async {
                 val result = request()
                 // 空列表不写缓存，下次还能重新拉
-                if (result.isNotEmpty()) {
-                    CloudDataCache.put(key, result)
+                synchronized(lock) {
+                    if (result.isNotEmpty() && generation == (generations[key] ?: 0L)) CloudDataCache.put(key, result)
                 }
                 result
             }
@@ -106,7 +117,7 @@ object CloudRepository {
 
     // ------------------------------------------------------------------ 请求
 
-    private suspend fun CoroutineScope.fetchLiked(platform: String): List<MusicModel> {
+    private suspend fun CoroutineScope.fetchLiked(platform: String, cookie: String, uid: Long): List<MusicModel> {
         val isNetease = platform == PlatformLoginActivity.PLATFORM_NETEASE
         val url = when (platform) {
             PlatformLoginActivity.PLATFORM_QQ -> Api.QQ_LIKED
@@ -114,9 +125,9 @@ object CloudRepository {
             else -> Api.NETEASE_LIKED
         }
         return Get<List<MusicModel>>(url) {
-            addQuery("cookie", cookieOf(platform))
+            addQuery("cookie", cookie)
             if (isNetease) {
-                addQuery("uid", uidOf(platform))
+                addQuery("uid", uid)
                 addQuery("pageNo", 1)
                 addQuery("pageSize", FULL_LIMIT)
             } else {
@@ -125,7 +136,7 @@ object CloudRepository {
         }.await()
     }
 
-    private suspend fun CoroutineScope.fetchPlaylists(platform: String): List<PlayListModel> {
+    private suspend fun CoroutineScope.fetchPlaylists(platform: String, cookie: String, uid: Long): List<PlayListModel> {
         val isNetease = platform == PlatformLoginActivity.PLATFORM_NETEASE
         val url = when (platform) {
             PlatformLoginActivity.PLATFORM_QQ -> Api.QQ_PLAYLISTS
@@ -133,20 +144,20 @@ object CloudRepository {
             else -> Api.NETEASE_PLAYLISTS
         }
         return Get<List<PlayListModel>>(url) {
-            addQuery("cookie", cookieOf(platform))
+            addQuery("cookie", cookie)
             if (isNetease) {
-                addQuery("uid", uidOf(platform))
+                addQuery("uid", uid)
             }
         }.await()
     }
 
-    private suspend fun CoroutineScope.fetchArtists(platform: String): List<ArtistModel> =
+    private suspend fun CoroutineScope.fetchArtists(cookie: String): List<ArtistModel> =
         Get<List<ArtistModel>>(Api.NETEASE_ARTISTS) {
-            addQuery("cookie", cookieOf(platform))
+            addQuery("cookie", cookie)
         }.await()
 
-    private suspend fun CoroutineScope.fetchDaily(): List<PlayListModel> =
-        Get<Page<PlayListModel>>(Api.catalog(Api.PLAYLIST_RECOMMEND)) {
+    private suspend fun CoroutineScope.fetchDaily(url: String): List<PlayListModel> =
+        Get<Page<PlayListModel>>(url) {
             addQuery("id", "rcm")
         }.await().data
 

@@ -33,7 +33,97 @@ public class SyncService {
     @jakarta.annotation.Resource
     private AccountService accountService;
 
+    @jakarta.annotation.Resource
+    private SyncPushService pushService;
+
+    @jakarta.annotation.Resource
+    private com.qymusic.properties.JwtProperties jwtProperties;
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON =
+            new com.fasterxml.jackson.databind.ObjectMapper();
+
     // ------------------------------------------------------------------ 会话
+
+    /**
+     * 核对会话归属：账号不一致说明客户端换了账号却还拿着上一个账号的会话，直接拒绝。
+     * 错误信息里带「会话」二字，客户端据此丢弃旧会话并用当前账号重新接入。
+     */
+    public synchronized void requireOwner(String sessionId, Long userId) {
+        SyncSession session = sessionId == null ? null : sessions.get(sessionId);
+        if (session != null && session.getUserId() != null
+                && !session.getUserId().equals(userId)) {
+            throw new IllegalStateException("会话不属于当前登录的账号，请重新登录");
+        }
+    }
+
+    /** 从 Authorization: Bearer xxx 里解析出账号 id；没带返回 null，带了但无效则抛异常 */
+    public Long parseAccountId(String authorization) {
+        if (authorization == null || authorization.isBlank()) {
+            return null;
+        }
+        String token = authorization.trim();
+        if (token.regionMatches(true, 0, "Bearer ", 0, 7)) {
+            token = token.substring(7).trim();
+        }
+        if (token.isEmpty()) {
+            return null;
+        }
+        try {
+            io.jsonwebtoken.Claims claims = com.qymusic.utils.JwtUtil.parseJWT(
+                    jwtProperties.getUserSecretKey(), token);
+            Object userId = claims == null ? null : claims.get(com.qymusic.constant.JwtClaimsConstant.USER_ID);
+            if (userId == null) {
+                throw new IllegalStateException("登录令牌已失效，请重新登录账号");
+            }
+            return Long.valueOf(userId.toString());
+        } catch (IllegalStateException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException("登录令牌已失效，请重新登录账号");
+        }
+    }
+
+    /**
+     * 长连接接入时校验身份，返回一份当前状态；令牌不对直接抛异常，连接会被关闭。
+     */
+    public synchronized SyncSnapshot authorizeSocket(String sessionId, String deviceId, String token,
+                                                     String authorization) {
+        Long userId = parseAccountId(authorization);
+        requireOwner(sessionId, userId);
+        SyncSession session = auth(sessionId, deviceId, token);
+        return snapshot(session);
+    }
+
+    /** 客户端在长连接上主动要一份最新状态 */
+    public synchronized void pushNow(String sessionId, String deviceId, String token, String authorization) {
+        authorizeSocket(sessionId, deviceId, token, authorization);
+        publish(sessions.get(sessionId));
+    }
+
+    /**
+     * 会话状态有变化时，给所有在线的长连接推一份最新状态。
+     *
+     * <p>JSON 在当前线程（持有锁）里生成，发送交给 [SyncPushService] 的单线程。</p>
+     */
+    private void publish(SyncSession session) {
+        if (pushService == null) {
+            return;
+        }
+        String sessionId = session.getId();
+        java.util.Set<String> online = pushService.connectedDevices(sessionId);
+        if (online.isEmpty()) {
+            return;
+        }
+        java.util.Map<String, String> payload = new java.util.HashMap<>();
+        for (String deviceId : online) {
+            try {
+                payload.put(deviceId, JSON.writeValueAsString(snapshot(session)));
+            } catch (Exception e) {
+                log.debug("序列化同步状态失败: {}", e.getMessage());
+            }
+        }
+        pushService.push(sessionId, payload);
+    }
 
     /**
      * 账号登录后接入同步会话：同一账号的设备自动进入同一个会话，不再需要配对码。
@@ -84,6 +174,7 @@ public class SyncService {
             device.setPlatform(platform(req));
             device.setToken(randomToken());
             device.setLastSeen(now);
+            pushService.disconnectDevice(session.getId(), deviceId);
         }
         if (session.getActiveDeviceId() == null) {
             session.setActiveDeviceId(deviceId);
@@ -96,6 +187,7 @@ public class SyncService {
         SyncSnapshot snapshot = snapshot(session);
         snapshot.setDeviceId(deviceId);
         snapshot.setToken(device.getToken());
+        publish(session);
         log.info("设备接入同步 user={} device={} platform={}", userId, deviceId, device.getPlatform());
         return snapshot;
     }
@@ -107,6 +199,7 @@ public class SyncService {
         }
         SyncSession session = sessionsByUser.remove(userId);
         if (session != null) {
+            pushService.disconnectSession(session.getId());
             sessions.remove(session.getId());
             codeIndex.remove(session.getCode());
         }
@@ -214,14 +307,20 @@ public class SyncService {
         String type = req.getType() == null ? "" : req.getType();
         long now = System.currentTimeMillis();
 
+        long continuedPosition = state.getPositionMs()
+                + (state.isPlaying() ? Math.max(0L, now - state.getUpdatedAt()) : 0L);
+
         switch (type) {
             case "play":
+                state.setPositionMs(continuedPosition);
                 state.setPlaying(true);
                 break;
             case "pause":
+                state.setPositionMs(continuedPosition);
                 state.setPlaying(false);
                 break;
             case "toggle":
+                state.setPositionMs(continuedPosition);
                 state.setPlaying(!state.isPlaying());
                 break;
             case "seek":
@@ -256,6 +355,7 @@ public class SyncService {
             }
             case "select":
                 selectOutput(session, req.getTargetDeviceId());
+                state.setPositionMs(continuedPosition);
                 break;
             default:
                 throw new IllegalArgumentException("不支持的命令: " + type);
@@ -265,6 +365,7 @@ public class SyncService {
         state.setVersion(state.getVersion() + 1);
         state.setCommandVersion(state.getCommandVersion() + 1);
         session.setLastAccess(now);
+        publish(session);
         return snapshot(session);
     }
 
@@ -281,6 +382,21 @@ public class SyncService {
             return snapshot(session);
         }
 
+        if (req.getAppliedCommandVersion() != null
+                && req.getAppliedCommandVersion() < state.getCommandVersion()) {
+            return snapshot(session);
+        }
+        // 先校验再修改状态，拒绝旧客户端上传的 [null, null, ...] 队列。
+        if (req.getQueue() != null) validateQueue(req.getQueue());
+
+        if (req.getQueue() != null) {
+            List<SyncTrack> queue = new ArrayList<>(req.getQueue());
+            session.getQueue().clear();
+            session.getQueue().addAll(queue);
+            state.setQueueSize(queue.size());
+            state.setQueueVersion(state.getQueueVersion() + 1);
+        }
+
         if (req.getPositionMs() != null) {
             state.setPositionMs(Math.max(0L, req.getPositionMs()));
         }
@@ -290,30 +406,21 @@ public class SyncService {
         if (req.getIndex() != null) {
             state.setIndex(clamp(req.getIndex(), 0, Math.max(0, session.getQueue().size() - 1)));
         }
-        if (req.getTrack() != null) {
-            state.setTrack(req.getTrack());
-        }
-
-        if (req.getQueue() != null) {
-            List<SyncTrack> queue = new ArrayList<>(req.getQueue());
-            session.getQueue().clear();
-            session.getQueue().addAll(queue);
-            state.setQueueSize(queue.size());
-            state.setQueueVersion(state.getQueueVersion() + 1);
-            if (state.getIndex() >= 0 && state.getIndex() < queue.size()) {
-                state.setTrack(queue.get(state.getIndex()));
-            }
-        }
+        List<SyncTrack> queue = session.getQueue();
+        state.setTrack(req.getTrack() != null ? req.getTrack()
+                : state.getIndex() >= 0 && state.getIndex() < queue.size() ? queue.get(state.getIndex()) : null);
 
         state.setUpdatedAt(now);
         state.setVersion(state.getVersion() + 1);
         session.setLastAccess(now);
+        publish(session);
         return snapshot(session);
     }
 
     public synchronized void leave(String sessionId, String deviceId, String token) {
         SyncSession session = auth(sessionId, deviceId, token);
         session.getDevices().remove(deviceId);
+        pushService.disconnectDevice(sessionId, deviceId);
         if (deviceId.equals(session.getActiveDeviceId())) {
             String next = session.getDevices().keySet().stream().findFirst().orElse(null);
             session.setActiveDeviceId(next);
@@ -327,6 +434,8 @@ public class SyncService {
             if (session.getUserId() != null) {
                 sessionsByUser.remove(session.getUserId());
             }
+        } else {
+            publish(session);
         }
     }
 
@@ -338,7 +447,7 @@ public class SyncService {
         if (queue.isEmpty()) {
             throw new IllegalStateException("队列为空");
         }
-        int index = clamp(state.getIndex() + delta, 0, queue.size() - 1);
+        int index = Math.floorMod(state.getIndex() + delta, queue.size());
         state.setIndex(index);
         state.setTrack(queue.get(index));
         state.setPositionMs(0L);
@@ -346,6 +455,7 @@ public class SyncService {
     }
 
     private void setQueue(SyncSession session, List<SyncTrack> queue, Integer index, Long positionMs, boolean playing) {
+        validateQueue(queue);
         SyncState state = session.getState();
         List<SyncTrack> copy = new ArrayList<>(queue);
         session.getQueue().clear();
@@ -369,6 +479,10 @@ public class SyncService {
     private void selectOutput(SyncSession session, String targetDeviceId) {
         if (!text(targetDeviceId) || session.getDevices().get(targetDeviceId) == null) {
             throw new IllegalArgumentException("目标设备不存在");
+        }
+        if (System.currentTimeMillis() - session.getDevices().get(targetDeviceId).getLastSeen() > 45_000L
+                && !pushService.connectedDevices(session.getId()).contains(targetDeviceId)) {
+            throw new IllegalArgumentException("目标设备已离线，请先打开该设备上的应用");
         }
         session.setActiveDeviceId(targetDeviceId);
         session.getState().setActiveDeviceId(targetDeviceId);
@@ -474,6 +588,12 @@ public class SyncService {
 
     private static boolean text(String value) {
         return value != null && !value.trim().isEmpty();
+    }
+
+    private static void validateQueue(List<SyncTrack> queue) {
+        if (queue.size() > 2000 || queue.stream().anyMatch(java.util.Objects::isNull)) {
+            throw new IllegalArgumentException("播放队列无效，请更新客户端后重试");
+        }
     }
 
     private static int clamp(int value, int min, int max) {

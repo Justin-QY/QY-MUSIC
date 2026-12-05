@@ -2,7 +2,7 @@
 
 使用 **Rust + egui** 实现的 Windows 桌面音乐客户端，复用 QY MUSIC 服务端（`https://api.qyder.com`）。
 
-> 本目录是 [QY-MUSIC](https://github.com/Justin-QY/QY-MUSIC) 仓库的桌面端子项目：
+> 本目录是 [QY-MUSIC](https://github.com/Justin-QY/QYmusic) 仓库的桌面端子项目：
 > Android 客户端在 `qy-music-android/`，服务端在 `qy-music-server/`。
 > 桌面端可以单独构建，不依赖其它子项目。
 >
@@ -84,8 +84,9 @@ cargo build --release
    右上角「返回」回到搜索落地页。
 3. 播放的歌曲会先缓存到系统缓存目录，再由 rodio 播放，支持进度拖动。
 4. 云端账号页可选择扫码、网页登录或粘贴 Cookie。网页登录使用系统 WebView2
-   打开独立登录窗口（随主程序自动退出），登录后自动抓取 Cookie；Cookie 只保存在本机
-   `%APPDATA%\qymusic-desktop\config.json`。
+   打开独立登录窗口（随主程序自动退出），登录后获取 Cookie，保存在
+   `%APPDATA%\qymusic-desktop\config.json`。登录 QY 账号后，平台凭据还会通过 HTTPS
+   同步到服务端并加密存储，供同一账号的手机和电脑使用。退出 QY 账号会清除本机平台凭据。
 5. 设置页的「播放音源」可开关官方 / 落雪 LX / 第三方 ChKSz。「刷新」只重新读取脚本列表与状态；
    「重载引擎」会让服务端重新加载全部脚本；「测试」用样例歌曲强制只走落雪解析一次，确认能取到播放地址
    （显示歌曲、耗时、来源与域名）；服务端脚本只读，可通过「导入脚本」添加新脚本。
@@ -95,9 +96,12 @@ cargo build --release
 
 ## 部署说明
 
-桌面端是原生 Windows 程序，直接复用 `https://api.qyder.com`，不需要修改或重新部署
-Android 的 `qy-music-backend`。桌面端与 Android 版本互不影响；扫码 / 落雪脚本 / 第三方音源
-均使用服务端已有接口。
+设备同步需要配套的 1.0.50 服务端和客户端。两端登录同一 QY 账号后共享队列、歌曲、进度与播放状态；
+播放控件控制当前选定的输出设备，设备面板用于接续切换输出。长连接断开后自动重连并以 HTTP 轮询兜底。
+
+开发回归可设置 `QYMUSIC_DATA_DIR` 使用独立配置及音频缓存目录，避免影响日常账号和收藏。
+真实音频线程测试使用 `QYMUSIC_TEST_AUDIO` 指向本地音频，运行
+`cargo test --release audio::tests::resume_paused_track_and_ack_remote_controls -- --ignored`。
 
 ## 目录结构
 

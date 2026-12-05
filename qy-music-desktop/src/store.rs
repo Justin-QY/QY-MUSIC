@@ -131,6 +131,10 @@ impl Default for Store {
 
 impl Store {
     fn config_path() -> PathBuf {
+        // 测试或便携运行可指定独立目录，避免覆盖日常使用的账号和收藏。
+        if let Some(dir) = std::env::var_os("QYMUSIC_DATA_DIR") {
+            return PathBuf::from(dir).join("config.json");
+        }
         let base = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
         base.join("qymusic-desktop").join("config.json")
     }
@@ -217,6 +221,9 @@ impl Store {
 
 /// 音频缓存目录（下载后的临时音频文件）
 pub fn audio_cache_dir() -> PathBuf {
+    if let Some(dir) = std::env::var_os("QYMUSIC_DATA_DIR") {
+        return PathBuf::from(dir).join("audio-cache");
+    }
     dirs::cache_dir()
         .unwrap_or_else(|| PathBuf::from("."))
         .join("qymusic-desktop")

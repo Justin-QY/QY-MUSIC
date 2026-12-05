@@ -25,6 +25,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 import com.qymusic.app.R
 import com.qymusic.app.base.BaseMusicNavFragment
 import com.qymusic.app.config.Api
@@ -66,6 +67,8 @@ class RecommendFragment :
   /** 当前展示的云端平台；null 表示没有已登录平台 */
   private var cloudPlatform: String? = null
   private var cloudDataPlatform: String? = null
+  private var cloudIdentity: String? = null
+  private var showingPersonal = true
   private var cloudLoadedAt = 0L
   private var cloudJob: Job? = null
 
@@ -75,6 +78,11 @@ class RecommendFragment :
   /** 云端内容加载中 / 请求失败，用于空态提示 */
   private var cloudLoading = false
   private var cloudFailed = false
+  private val accountPreferencesListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+    if (key in setOf(SPConfig.NETEASE_COOKIE, SPConfig.QQ_COOKIE, SPConfig.KUGOU_COOKIE, SPConfig.CATALOG_SOURCE)) {
+      view?.post { if (view != null) refreshCloudMine() }
+    }
+  }
 
   /** 「我的云端」首次填充时做一次淡入，避免内容突然整块弹出 */
   private var cloudRevealed = false
@@ -88,7 +96,9 @@ class RecommendFragment :
   }
 
   override fun initData() {
-    lifecycleScope.launch {
+    com.qymusic.app.utils.SpUtils.getSp(com.qymusic.app.utils.SpUtils.DEFAULT_KEY)
+      .registerOnSharedPreferenceChangeListener(accountPreferencesListener)
+    viewLifecycleOwner.lifecycleScope.launch {
       viewModel.tagsStateFlow.collect {
         playListTagModels.clear()
         playListTagModels.addAll(it)
@@ -101,7 +111,7 @@ class RecommendFragment :
       }
     }
 
-    lifecycleScope.launch {
+    viewLifecycleOwner.lifecycleScope.launch {
       viewModel.playListStateFlow.collect {
         val firstLoad = !playListRevealed && it.isNotEmpty()
         binding.recommendRv.models = it
@@ -112,7 +122,7 @@ class RecommendFragment :
       }
     }
 
-    lifecycleScope.launch {
+    viewLifecycleOwner.lifecycleScope.launch {
       viewModel.rankMusicStateFlow.collect {
         val firstLoad = !rankRevealed && it.isNotEmpty()
         binding.rankRv.models = it
@@ -171,6 +181,12 @@ class RecommendFragment :
   }
 
   override fun initView() {
+    binding.homeMode.addOnButtonCheckedListener { _, checkedId, checked ->
+      if (checked) {
+        showingPersonal = checkedId == R.id.mode_personal
+        renderHomeMode()
+      }
+    }
     binding.refresh.onRefresh {
       // 下拉刷新时云端内容也强制重新拉取
       refreshCloudMine(force = true)
@@ -253,7 +269,7 @@ class RecommendFragment :
 
     binding.tabPlaylistCate.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
       override fun onTabSelected(tab: TabLayout.Tab) {
-        val playListTag = playListTagModels[tab.position]
+        val playListTag = playListTagModels.getOrNull(tab.position) ?: return
         if (!viewModel.changeCurrentTagState(playListTag.id)) {
           return
         }
@@ -283,6 +299,8 @@ class RecommendFragment :
   }
 
   override fun onDestroyView() {
+    com.qymusic.app.utils.SpUtils.getSp(com.qymusic.app.utils.SpUtils.DEFAULT_KEY)
+      .unregisterOnSharedPreferenceChangeListener(accountPreferencesListener)
     cloudJob?.cancel()
     cloudJob = null
     // 视图重建后容器是空的，下次 onResume 必须重新填充
@@ -306,6 +324,7 @@ class RecommendFragment :
       cloudJob?.cancel()
       cloudJob = null
       cloudPlatform = null
+      cloudIdentity = null
       cloudDataPlatform = null
       cloudLoadedAt = 0L
       cloudSongs = emptyList()
@@ -314,11 +333,13 @@ class RecommendFragment :
       cloudFailed = false
       cloudRevealed = false
       binding.cloudMine.isVisible = false
+      renderHomeMode()
       return
     }
 
     // 换了平台或换了账号：先清掉旧内容，避免闪一下上个账号的数据
-    if (platform != cloudPlatform) {
+    val identity = "$platform:${cookieOf(platform)}"
+    if (identity != cloudIdentity) {
       cloudJob?.cancel()
       cloudJob = null
       cloudDataPlatform = null
@@ -328,8 +349,11 @@ class RecommendFragment :
       cloudLoading = false
       cloudFailed = false
       cloudRevealed = false
+      showingPersonal = true
+      binding.homeMode.check(R.id.mode_personal)
     }
     cloudPlatform = platform
+    cloudIdentity = identity
 
     binding.cloudMine.isVisible = true
     binding.tvCloudAccount.text = platformLabel(platform) + " · " +
@@ -337,13 +361,14 @@ class RecommendFragment :
     binding.tvCloudSongsTitle.text =
       if (platform == PlatformLoginActivity.PLATFORM_KUGOU) "推荐歌曲" else "每日推荐"
     binding.tvCloudListsTitle.text = "推荐歌单"
+    renderHomeMode()
 
     // 先渲染已有内容，切回首页时不用等网络
     bindCloudSongList(binding.tvCloudSongsTitle, binding.llCloudSongs, cloudSongs)
     bindCloudPlaylists(cloudLists)
     updateCloudEmpty()
 
-    val fresh = platform == cloudDataPlatform &&
+    val fresh = !cloudFailed && platform == cloudDataPlatform &&
       System.currentTimeMillis() - cloudLoadedAt < CLOUD_TTL_MS
     if (!force && fresh) {
       return
@@ -355,6 +380,12 @@ class RecommendFragment :
     cloudLoading = true
     updateCloudEmpty()
     loadCloudMine(platform)
+  }
+
+  private fun renderHomeMode() {
+    binding.homeMode.isVisible = cloudPlatform != null
+    binding.cloudMine.isVisible = cloudPlatform != null && showingPersonal
+    binding.discoveryContent.isVisible = cloudPlatform == null || !showingPersonal
   }
 
   /** 空态：没有账号内容时给出加载 / 重试提示，避免只显示一行账号名 */
@@ -391,6 +422,7 @@ class RecommendFragment :
   private fun loadCloudMine(platform: String) {
     cloudJob?.cancel()
     cloudDataPlatform = platform
+    val requestIdentity = cloudIdentity
     cloudJob = viewLifecycleOwner.lifecycleScope.launch {
       try {
         val cookie = cookieOf(platform)
@@ -408,6 +440,7 @@ class RecommendFragment :
           PlatformLoginActivity.PLATFORM_KUGOU -> Api.KUGOU_RECOMMEND_PLAYLISTS
           else -> Api.NETEASE_RECOMMEND_PLAYLISTS
         }
+        val (songData, playlistData) = supervisorScope {
         val songs = async {
           Get<List<MusicModel>>(songUrl) {
             addQuery("cookie", cookie)
@@ -420,28 +453,28 @@ class RecommendFragment :
             addQuery("limit", CLOUD_PLAYLIST_LIMIT)
           }.await()
         }
-        val songData = awaitOrNull(songs)
-        val playlistData = awaitOrNull(playlists)
-        if (cloudDataPlatform != platform) {
+        awaitOrNull(songs) to awaitOrNull(playlists)
+        }
+        if (cloudDataPlatform != platform || requestIdentity != cloudIdentity || cookie != cookieOf(platform)) {
           return@launch
         }
-        songData?.takeIf { it.isNotEmpty() }?.let {
+        songData?.let {
           cloudSongs = it
           bindCloudSongList(binding.tvCloudSongsTitle, binding.llCloudSongs, it)
         }
-        playlistData?.takeIf { it.isNotEmpty() }?.let {
+        playlistData?.let {
           cloudLists = it
           bindCloudPlaylists(it)
         }
         if (songData != null || playlistData != null) {
           cloudLoadedAt = System.currentTimeMillis()
         }
-        finishCloudLoad(platform, failed = songData == null && playlistData == null)
+        finishCloudLoad(platform, failed = songData == null || playlistData == null)
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
         // 静默失败：保留已有内容，下拉刷新可重试
-        finishCloudLoad(platform, failed = true)
+        if (requestIdentity == cloudIdentity) finishCloudLoad(platform, failed = true)
       }
     }
   }
@@ -481,8 +514,8 @@ class RecommendFragment :
       item.m = model
       item.executePendingBindings()
       item.root.setOnClickListener {
-        val end = minOf(data.size, index + 20)
-        addPlaylist(data.subList(index, end), true)
+        val end = minOf(source.size, index + 20)
+        addPlaylist(source.subList(index, end), true)
       }
       item.btnFavorite.setOnClickListener { mainViewModel.addOrRemoveFavorite(model) }
       item.btnAdd.setOnClickListener {

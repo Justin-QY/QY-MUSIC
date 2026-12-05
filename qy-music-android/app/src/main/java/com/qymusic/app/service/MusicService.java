@@ -554,6 +554,9 @@ public class MusicService extends MediaSessionService implements Player.Listener
         mExoPlayer.removeListener(this);
         mExoPlayer.addListener(this);
 
+        // 跨设备同步：每秒拉状态、出声设备上报进度
+        com.qymusic.app.sync.SyncPlayback.attach(this, mExoPlayer);
+
         // mExoPlayer.setPlayWhenReady(true); // 设置准备后自动播放
 
         mediaSession = new MediaSession.Builder(this, mExoPlayer)
@@ -678,6 +681,7 @@ public class MusicService extends MediaSessionService implements Player.Listener
      * 销毁播放器
      */
     private void destroyPlayer() {
+        com.qymusic.app.sync.SyncPlayback.detach();
         if (mExoPlayer != null && mExoPlayer.isCommandAvailable(Player.COMMAND_RELEASE)) {
             mExoPlayer.release();
         }

@@ -63,6 +63,17 @@
 
                 </LinearLayout>
 
+                <com.google.android.material.button.MaterialButtonToggleGroup
+                    android:id="@+id/home_mode" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="20dp" android:layout_marginTop="20dp" android:visibility="gone"
+                    app:singleSelection="true" app:selectionRequired="true" app:checkedButton="@id/mode_personal">
+                    <com.google.android.material.button.MaterialButton android:id="@+id/mode_personal"
+                        style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp"
+                        android:layout_height="wrap_content" android:layout_weight="1" android:text="为你推荐" />
+                    <com.google.android.material.button.MaterialButton android:id="@+id/mode_discover"
+                        style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp"
+                        android:layout_height="wrap_content" android:layout_weight="1" android:text="发现音乐" />
+                </com.google.android.material.button.MaterialButtonToggleGroup>
                 <!-- 登录云端账号后展示：系统推荐歌曲 / 推荐歌单 -->
                 <LinearLayout
                     android:id="@+id/cloud_mine"
@@ -89,7 +100,11 @@
 
                         <TextView
                             android:id="@+id/tv_cloud_account"
-                            android:layout_width="wrap_content"
+                            android:layout_width="0dp"
+                            android:layout_weight="1"
+                            android:gravity="end"
+                            android:maxLines="2"
+                            android:ellipsize="end"
                             android:layout_height="wrap_content"
                             android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="12sp" />
@@ -149,6 +164,8 @@
 
                 </LinearLayout>
 
+                <LinearLayout android:id="@+id/discovery_content" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:orientation="vertical">
                 <TextView
                     android:paddingHorizontal="20dp"
                     android:layout_width="match_parent"
@@ -201,6 +218,8 @@
                         app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager" />
 
                 </com.drake.engine.widget.NestedScrollableHost>
+
+                </LinearLayout>
 
             </LinearLayout>
 

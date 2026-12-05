@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
+    <data />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:padding="20dp" android:paddingBottom="40dp">
+
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="音乐随你切换" android:textAppearance="@style/TextAppearance.Material3.HeadlineSmall"
+            android:textStyle="bold" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" android:layout_marginBottom="24dp"
+            android:text="登录同一账号，选择一台设备出声。手机和电脑都能选歌、切歌与控制进度。"
+            android:lineSpacingExtra="4dp" android:textColor="?attr/colorOnSurfaceVariant"
+            android:textAppearance="@style/TextAppearance.Material3.BodyMedium" />
+
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            app:cardBackgroundColor="@color/glass_card" app:cardCornerRadius="24dp"
+            app:cardElevation="0dp" app:strokeColor="@color/glass_stroke" app:strokeWidth="1dp">
+            <LinearLayout android:id="@+id/item_account" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical"
+                android:background="?attr/selectableItemBackground" android:padding="18dp" android:minHeight="88dp">
+                <FrameLayout android:layout_width="48dp" android:layout_height="48dp" android:background="@drawable/bg_icon_circle">
+                    <ImageView android:layout_width="26dp" android:layout_height="26dp" android:layout_gravity="center"
+                        android:src="@drawable/ic_login_person" app:tint="?attr/colorPrimary" android:importantForAccessibility="no" />
+                </FrameLayout>
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                    android:layout_marginStart="14dp" android:layout_marginEnd="8dp" android:orientation="vertical">
+                    <TextView android:id="@+id/tv_account_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:text="登录 / 注册" android:maxLines="2" android:ellipsize="end"
+                        android:textAppearance="@style/TextAppearance.Material3.TitleMedium" />
+                    <TextView android:id="@+id/tv_account_subtitle" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp" android:text="登录后自动发现你的其他设备"
+                        android:textColor="?attr/colorOnSurfaceVariant" android:textAppearance="@style/TextAppearance.Material3.BodySmall" />
+                </LinearLayout>
+                <ImageView android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/baseline_chevron_right_24"
+                    app:tint="?attr/colorOnSurfaceVariant" android:importantForAccessibility="no" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <LinearLayout android:id="@+id/connected_content" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:visibility="gone">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="连接状态"
+                android:layout_marginTop="24dp" android:layout_marginBottom="10dp"
+                android:textColor="?attr/colorOnSurfaceVariant" android:textAppearance="@style/TextAppearance.Material3.LabelLarge" />
+            <com.google.android.material.card.MaterialCardView android:layout_width="match_parent" android:layout_height="wrap_content"
+                app:cardBackgroundColor="@color/glass_card" app:cardCornerRadius="24dp" app:cardElevation="0dp"
+                app:strokeColor="@color/glass_stroke" app:strokeWidth="1dp">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp">
+                    <TextView android:id="@+id/tv_connection_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:text="正在连接" android:textAppearance="@style/TextAppearance.Material3.TitleMedium" android:textColor="?attr/colorPrimary" />
+                    <TextView android:id="@+id/tv_connection_detail" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp" android:text="正在查找同一账号下的设备"
+                        android:lineSpacingExtra="3dp" android:textColor="?attr/colorOnSurfaceVariant"
+                        android:textAppearance="@style/TextAppearance.Material3.BodyMedium" />
+                    <com.google.android.material.button.MaterialButton android:id="@+id/btn_reconnect"
+                        style="@style/Widget.Material3.Button.TextButton" android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" android:layout_gravity="end" android:layout_marginTop="6dp"
+                        android:minHeight="48dp" android:text="重新连接" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="选择出声设备"
+                android:layout_marginTop="24dp" android:layout_marginBottom="10dp"
+                android:textColor="?attr/colorOnSurfaceVariant" android:textAppearance="@style/TextAppearance.Material3.LabelLarge" />
+            <com.google.android.material.card.MaterialCardView android:layout_width="match_parent" android:layout_height="wrap_content"
+                app:cardBackgroundColor="@color/glass_card" app:cardCornerRadius="24dp" app:cardElevation="0dp"
+                app:strokeColor="@color/glass_stroke" app:strokeWidth="1dp">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                    <LinearLayout android:id="@+id/device_list" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
+                    <TextView android:id="@+id/tv_devices_empty" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:padding="20dp" android:text="打开电脑端并登录同一账号，设备会显示在这里。"
+                        android:lineSpacingExtra="4dp" android:textColor="?attr/colorOnSurfaceVariant" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp"
+                android:text="切换设备会接着当前进度播放，播放按钮始终控制当前出声设备。"
+                android:textAppearance="@style/TextAppearance.Material3.BodySmall" android:textColor="?attr/colorOnSurfaceVariant" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/item_logout"
+                style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginTop="28dp" android:minHeight="52dp"
+                android:text="退出登录" android:textColor="?attr/colorError" app:cornerRadius="16dp" />
+        </LinearLayout>
+    </LinearLayout>
+</layout>

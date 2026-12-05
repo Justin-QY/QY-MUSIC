@@ -205,7 +205,7 @@ abstract class BaseMusicNavFragment<V : ViewDataBinding>(@LayoutRes contentLayou
             return@addListener
           }
           _mediaController = controller
-          onCreateMediaController(controller)
+          if (view != null) onCreateMediaController(controller)
           // 连接完成前用户已经点了播放：现在补执行，避免第一下点击被吞掉
           pendingPlayRequest?.let { request ->
             pendingPlayRequest = null
@@ -222,6 +222,7 @@ abstract class BaseMusicNavFragment<V : ViewDataBinding>(@LayoutRes contentLayou
 
     initView()
     initData()
+    _mediaController?.let { onCreateMediaController(it) }
 
     if (isFirstLoad) {
       onFirstLoad()
@@ -469,6 +470,20 @@ abstract class BaseMusicNavFragment<V : ViewDataBinding>(@LayoutRes contentLayou
       return
     }
     val controller = mediaController
+    if (com.qymusic.app.sync.SyncRepository.isRemoteActive) {
+      scope {
+        val repo = com.qymusic.app.sync.SyncRepository
+        val remote = repo.refreshQueue() ?: return@scope
+        val track = com.qymusic.app.sync.SyncTrack.from(musicModel)
+        val tracks = remote.queue.toMutableList()
+        val found = tracks.indexOfFirst { it.id == track.id && it.source == track.source && it.sourceId == track.sourceId }
+        val index = if (found >= 0) found else tracks.size.also { tracks.add(track) }
+        repo.command("setQueue", queue = tracks, index = if (immediate) index else remote.index,
+          positionMs = if (immediate) 0L else repo.remoteInfo()?.positionMs,
+          playing = if (immediate) true else repo.snapshot.value?.state?.playing)
+      }
+      return
+    }
 
     for (i in 0 until controller.mediaItemCount) {
       if (controller.getMediaItemAt(i).mediaId == musicModel.id.toString()) {
@@ -514,6 +529,19 @@ abstract class BaseMusicNavFragment<V : ViewDataBinding>(@LayoutRes contentLayou
    */
   fun addPlaylist(list: List<Any?>, clear: Boolean = true) {
     if (list.isEmpty()) return
+    if (com.qymusic.app.sync.SyncRepository.isRemoteActive) {
+      scope {
+        val repo = com.qymusic.app.sync.SyncRepository
+        val tracks = list.filterIsInstance<MusicModel>().map { com.qymusic.app.sync.SyncTrack.from(it) }
+        if (clear) repo.command("setQueue", queue = tracks, index = 0, positionMs = 0L, playing = true)
+        else {
+          val current = repo.refreshQueue() ?: return@scope
+          repo.command("setQueue", queue = current.queue + tracks, index = current.index,
+            positionMs = repo.remoteInfo()?.positionMs, playing = repo.snapshot.value?.state?.playing)
+        }
+      }
+      return
+    }
     if (_mediaController == null) {
       pendingPlayRequest = { addPlaylist(list, clear) }
       return
