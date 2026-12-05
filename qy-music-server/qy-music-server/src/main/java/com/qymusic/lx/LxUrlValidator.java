@@ -21,9 +21,13 @@ import java.net.URL;
 public final class LxUrlValidator {
 
     private static final long MIN_BYTES = 400 * 1024L;
-    /** 允许的“反推码率”区间：低于这个范围基本是片段/提示音，高于则是异常文件 */
+    /**
+     * 允许的“反推码率”区间：低于这个范围基本是片段/提示音；
+     * 24bit / Hi-Res / 母带文件可以到 2000~10000kbps，上限放到 20000，
+     * 避免把椰子音源返回的母带文件误判成异常文件。
+     */
     private static final double MIN_KBPS = 80;
-    private static final double MAX_KBPS = 1500;
+    private static final double MAX_KBPS = 20000;
 
     private LxUrlValidator() {
     }
