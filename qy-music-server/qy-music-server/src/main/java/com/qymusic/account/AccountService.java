@@ -42,21 +42,64 @@ public class AccountService {
     @Resource
     private JwtProperties jwtProperties;
 
+    @Resource
+    private VerificationCodeService verificationCodeService;
+
+    @Resource
+    private MailService mailService;
+
     private final ObjectMapper mapper = new ObjectMapper();
 
     // ------------------------------------------------------------------ 账号
 
-    public AccountAuthVO register(String email, String password) {
+    /**
+     * 发送邮箱验证码。
+     *
+     * @param purpose register=注册，reset=找回密码
+     */
+    public void sendCode(String email, String purpose) {
+        String normalized = normalizeEmail(email);
+        String p = normalizePurpose(purpose);
+        boolean exists = findByEmail(normalized) != null;
+        if ("register".equals(p) && exists) {
+            throw new BusinessException("该邮箱已注册，请直接登录");
+        }
+        if ("reset".equals(p) && !exists) {
+            throw new BusinessException("该邮箱还没有注册");
+        }
+        String code = verificationCodeService.issue(normalized, p);
+        mailService.sendVerificationCode(normalized, code, p);
+    }
+
+    /** 注册：必须带邮箱验证码 */
+    public AccountAuthVO register(String email, String password, String code) {
         String normalized = normalizeEmail(email);
         validatePassword(password);
+        // 先验验证码再查重，避免通过注册接口探测邮箱是否已注册
+        verificationCodeService.verify(normalized, "register", code);
         if (findByEmail(normalized) != null) {
             throw new BusinessException("该邮箱已注册");
         }
-        jdbcTemplate.update("INSERT INTO account(email, password_hash, status) VALUES (?,?,1)",
+        jdbcTemplate.update(
+                "INSERT INTO account(email, password_hash, status, email_verified) VALUES (?,?,1,1)",
                 normalized, PasswordHasher.hash(password));
         Long id = jdbcTemplate.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
         log.info("账号注册成功 id={} email={}", id, normalized);
         return issue(id, normalized);
+    }
+
+    /** 找回密码：邮箱 + 验证码 + 新密码；验证通过说明邮箱归本人所有 */
+    public void resetPassword(String email, String code, String newPassword) {
+        String normalized = normalizeEmail(email);
+        validatePassword(newPassword);
+        AccountRow row = findByEmail(normalized);
+        if (row == null) {
+            throw new BusinessException("该邮箱还没有注册");
+        }
+        verificationCodeService.verify(normalized, "reset", code);
+        jdbcTemplate.update("UPDATE account SET password_hash=?, email_verified=1 WHERE id=?",
+                PasswordHasher.hash(newPassword), row.id);
+        log.info("账号密码已重置 id={}", row.id);
     }
 
     public AccountAuthVO login(String email, String password) {
@@ -250,6 +293,14 @@ public class AccountService {
         String value = platform == null ? "" : platform.trim().toLowerCase(Locale.ROOT);
         if (!PLATFORMS.contains(value)) {
             throw new BusinessException("不支持的平台");
+        }
+        return value;
+    }
+
+    private String normalizePurpose(String purpose) {
+        String value = purpose == null ? "" : purpose.trim().toLowerCase(Locale.ROOT);
+        if (!"register".equals(value) && !"reset".equals(value)) {
+            throw new BusinessException("不支持的验证码类型");
         }
         return value;
     }

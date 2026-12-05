@@ -63,6 +63,10 @@ import androidx.media3.session.SessionToken
 import androidx.media3.common.MediaItem
 import com.google.common.util.concurrent.MoreExecutors
 import com.qymusic.app.service.MusicService
+import com.qymusic.app.sync.SyncRemoteInfo
+import com.qymusic.app.sync.SyncRepository
+import com.qymusic.app.sync.SyncSnapshot
+import com.qymusic.app.sync.SyncUi
 import com.qymusic.app.utils.getMusicInfo
 import com.qymusic.app.utils.AppUpdater
 import com.qymusic.app.utils.KeepAliveUtils
@@ -108,6 +112,9 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
 
   /** 当前迷你播放栏封面地址，切歌 / 收藏状态变化时避免重复加载同一张图 */
   private var lastCoverPic: Any? = null
+
+  /** 别的设备在出声时的播放信息；本机出声时为 null */
+  private var remoteInfo: SyncRemoteInfo? = null
 
   private var lastPeekHeight = -1
   private var lastNavReserve = -1
@@ -740,7 +747,50 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
         mainViewModel.changeBottomBarExpand(false)
       }
 
+      R.id.sync_row -> {
+        SyncUi.showDevicePicker(this)
+      }
+
+      R.id.btn_prev -> {
+        val remote = remoteInfo
+        if (remote != null) {
+          sendSyncCommand("prev")
+        } else {
+          val controller = appController
+          if (controller == null) {
+            toast("播放器还没准备好")
+          } else if (controller.hasPreviousMediaItem()) {
+            controller.seekToPreviousMediaItem()
+          } else {
+            toast("没有上一首了")
+          }
+        }
+      }
+
+      R.id.btn_next -> {
+        val remote = remoteInfo
+        if (remote != null) {
+          sendSyncCommand("next")
+        } else {
+          val controller = appController
+          if (controller == null) {
+            toast("播放器还没准备好")
+          } else if (controller.hasNextMediaItem()) {
+            controller.seekToNextMediaItem()
+          } else {
+            toast("没有下一首了")
+          }
+        }
+      }
+
       R.id.btn_play -> {
+        // 别的设备在出声时，底栏的播放键是遥控器：命令发给服务端，
+        // 由正在出声的那台设备执行
+        val remote = remoteInfo
+        if (remote != null) {
+          sendSyncCommand(if (remote.playing) "pause" else "play")
+          return
+        }
         // 直接操作共享的 MediaController：原来只翻转 ViewModel 的 isPlaying，
         // 再由播放页去切歌，播放页没创建 / 状态不同步时第一下点击会被吞掉。
         val controller = appController
@@ -759,6 +809,94 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
 
       R.id.btn_favorite -> {
         mainViewModel.addOrRemoveFavorite()
+      }
+    }
+  }
+
+  /** 把遥控命令发给服务端（由正在出声的设备执行） */
+  private fun sendSyncCommand(type: String, positionMs: Long? = null) {
+    lifecycleScope.launch {
+      SyncRepository.command(type, positionMs = positionMs)
+    }
+  }
+
+  /**
+   * 渲染底栏的同步状态条；别的设备在出声时，底栏整条变成那台设备的遥控器。
+   */
+  private fun renderSyncBar(snapshot: SyncSnapshot?) {
+    val synced = SPConfig.isAccountLoggedIn() && SyncRepository.isJoined
+    if (binding.syncRow.isVisible != synced) {
+      binding.syncRow.isVisible = synced
+      refreshPlayerBarHeight()
+    }
+    val remote = if (synced) SyncRepository.remoteInfo(snapshot) else null
+    val wasRemote = remoteInfo != null
+    remoteInfo = remote
+    mainViewModel.updateRemoteActive(remote != null)
+
+    if (!synced) {
+      if (wasRemote) {
+        renderLocalBar()
+      }
+      return
+    }
+
+    binding.tvSyncDevice.text = if (remote == null) {
+      "本机正在出声 · 点此切换设备"
+    } else {
+      "正在由「${remote.deviceName}」出声 · 点此切换设备"
+    }
+
+    if (remote == null) {
+      if (wasRemote) {
+        renderLocalBar()
+      }
+      return
+    }
+
+    // 远端在出声：显示那台设备正在放的歌，播放键 / 上一首 / 下一首都变成遥控
+    binding.btnFavorite.isVisible = false
+    binding.playLoading.isVisible = false
+    binding.btnPlay.alpha = 1f
+    binding.musicName.text = remote.track?.name.orEmpty()
+    binding.musicArtist.text = remote.track?.artist.orEmpty()
+    binding.btnPlay.setImageResource(
+      if (remote.playing) R.drawable.baseline_pause_24 else R.drawable.baseline_play_arrow_24
+    )
+    loadBarCover(remote.track?.pic.orEmpty())
+  }
+
+  /** 用本机播放器状态重新渲染底栏（从远端控制切回本机出声时用） */
+  private fun renderLocalBar() {
+    val model = mainViewModel.musicModel.value
+    binding.btnFavorite.isVisible = true
+    binding.musicName.text = model.name
+    binding.musicArtist.text = model.artist
+    binding.btnFavorite.isSelected = model.isFavorite
+    binding.btnPlay.setImageResource(
+      if (mainViewModel.isPlaying.value) R.drawable.baseline_pause_24
+      else R.drawable.baseline_play_arrow_24
+    )
+    loadBarCover(model.showPic)
+  }
+
+  private fun loadBarCover(pic: Any?) {
+    if (pic == lastCoverPic) {
+      return
+    }
+    lastCoverPic = pic
+    Glide.with(this)
+      .load(pic)
+      .transform(RoundedCorners(6.dp))
+      .into(binding.musicCover)
+  }
+
+  /** 同步状态条显示 / 隐藏后底栏高度会变，重新测量一次 */
+  private fun refreshPlayerBarHeight() {
+    binding.playBar.post {
+      if (binding.playBar.height > 0 && binding.playBar.height != playerBarHeight) {
+        playerBarHeight = binding.playBar.height
+        applyBottomMetrics()
       }
     }
   }
@@ -787,6 +925,10 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
     bottomBarBehavior = BottomSheetBehavior.from(bottomBar)
     // 折叠时播放面板完全透明且不接收触摸，否则会挡住下面的底部导航
     binding.mainPlayer.visibility = View.INVISIBLE
+    // 新增的遥控按钮 / 同步状态条：显式绑定，避免依赖 DataBinding 的 hit 适配器
+    binding.btnPrev.setOnClickListener { onClick(it) }
+    binding.btnNext.setOnClickListener { onClick(it) }
+    binding.syncRow.setOnClickListener { onClick(it) }
     // 播放栏要盖在底部导航之上，否则导航会压住播放控件
     bottomBar.elevation = 12.dp.toFloat()
     // 播放栏是 BottomSheet，层级更高；把底栏抬到同一层级以上，
@@ -964,25 +1106,32 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
           applyBottomBarState(uIState)
         }
       }
+      // 跨设备同步：别的设备在出声时，底栏显示那台设备的歌并变成遥控器
+      launch {
+        SyncRepository.snapshot.collect { snapshot ->
+          renderSyncBar(snapshot)
+        }
+      }
       // 迷你播放栏的歌曲信息：不依赖 DataBinding 的 StateFlow 支持，直接同步
       launch {
         mainViewModel.musicModel.collect { model ->
+          if (remoteInfo != null) {
+            // 远端在出声，底栏显示的是那台设备的歌，不要被本机状态覆盖
+            return@collect
+          }
           binding.musicName.text = model.name
           binding.musicArtist.text = model.artist
           binding.btnFavorite.isSelected = model.isFavorite
           // 收藏状态变化也会重新发出 musicModel，封面没变就不再解码一次
-          val pic = model.showPic
-          if (pic != lastCoverPic) {
-            lastCoverPic = pic
-            Glide.with(this@MainActivity).load(pic)
-              .transform(RoundedCorners(6.dp))
-              .into(binding.musicCover)
-          }
+          loadBarCover(model.showPic)
         }
       }
       // 播放/暂停按钮图标
       launch {
         mainViewModel.isPlaying.collect { playing ->
+          if (remoteInfo != null) {
+            return@collect
+          }
           binding.btnPlay.setImageResource(
             if (playing) R.drawable.baseline_pause_24 else R.drawable.baseline_play_arrow_24
           )
@@ -991,6 +1140,9 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
       // 缓冲 / 准备阶段：播放图标让位给转圈，避免点了看起来没反应
       launch {
         mainViewModel.isLoading.collect { loading ->
+          if (remoteInfo != null) {
+            return@collect
+          }
           binding.playLoading.isVisible = loading
           binding.btnPlay.alpha = if (loading) 0f else 1f
         }

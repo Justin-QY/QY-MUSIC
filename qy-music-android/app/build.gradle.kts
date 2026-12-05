@@ -55,8 +55,8 @@ android {
     applicationId = "com.qymusic.app"
     minSdk = 24
     targetSdk = 36
-    versionCode = 92
-    versionName = "1.0.47"
+    versionCode = 93
+    versionName = "1.0.48"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     signingConfig = signingConfigs.getByName("release")

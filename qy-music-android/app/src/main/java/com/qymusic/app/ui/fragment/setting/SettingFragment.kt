@@ -4,11 +4,11 @@ import android.content.Intent
 import android.view.View
 import android.graphics.Color
 import android.widget.Button
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.net.toUri
+import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -16,13 +16,13 @@ import com.drake.tooltip.toast
 import com.qymusic.app.BuildConfig
 import com.qymusic.app.R
 import com.qymusic.app.account.AccountRepository
-import com.qymusic.app.account.CredentialSync
 import com.qymusic.app.base.BaseMusicAppbarFragment
 import com.qymusic.app.config.SPConfig
 import com.qymusic.app.databinding.FragmentSettingBinding
 import com.qymusic.app.enums.MusicBridge
 import com.qymusic.app.sync.SyncRepository
 import com.qymusic.app.sync.SyncSnapshot
+import com.qymusic.app.ui.dialog.AccountSheet
 import com.qymusic.app.utils.AppUpdater
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.delay
@@ -163,9 +163,11 @@ class SettingFragment : BaseMusicAppbarFragment<FragmentSettingBinding>(R.layout
             setOnClickListener { onClick() }
         }
 
+        val loginButton = actionButton("登录 / 注册") { showAccountDialog() }
+        val logoutButton = actionButton("退出登录") { logoutAccount() }
         val accountRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        accountRow.addView(actionButton("登录 / 注册") { showAccountDialog() })
-        accountRow.addView(actionButton("退出登录") { logoutAccount() })
+        accountRow.addView(loginButton)
+        accountRow.addView(logoutButton)
 
         val controlRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         controlRow.addView(actionButton("播放") { sendSyncCommand("play") })
@@ -194,7 +196,15 @@ class SettingFragment : BaseMusicAppbarFragment<FragmentSettingBinding>(R.layout
                         runCatching { SyncRepository.ensureAttached(requireContext()) }
                         runCatching { SyncRepository.poll() }
                     }
-                    renderSyncState(accountView, statusView, trackView, devicesBox, controlRow)
+                    renderSyncState(
+                        accountView,
+                        statusView,
+                        trackView,
+                        devicesBox,
+                        controlRow,
+                        loginButton,
+                        logoutButton,
+                    )
                     delay(1000)
                 }
             }
@@ -207,9 +217,13 @@ class SettingFragment : BaseMusicAppbarFragment<FragmentSettingBinding>(R.layout
         trackView: TextView,
         devicesBox: LinearLayout,
         controlRow: LinearLayout,
+        loginButton: Button,
+        logoutButton: Button,
     ) {
         val context = devicesBox.context
         val loggedIn = SPConfig.isAccountLoggedIn()
+        loginButton.isVisible = !loggedIn
+        logoutButton.isVisible = loggedIn
         accountView.text = if (loggedIn) {
             "账号：${SPConfig.accountEmail()}"
         } else {
@@ -274,55 +288,7 @@ class SettingFragment : BaseMusicAppbarFragment<FragmentSettingBinding>(R.layout
         if (!isAdded) {
             return
         }
-        val context = requireContext()
-        val pad = (20 * resources.displayMetrics.density).toInt()
-        val emailInput = EditText(context).apply { hint = "邮箱" }
-        val passwordInput = EditText(context).apply {
-            hint = "密码（6~64 位）"
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or
-                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-        }
-        val box = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad, pad, pad)
-            addView(emailInput)
-            addView(passwordInput)
-        }
-        MaterialAlertDialogBuilder(context)
-            .setTitle("登录 / 注册")
-            .setView(box)
-            .setPositiveButton("登录") { _, _ ->
-                doLogin(emailInput.text?.toString().orEmpty(), passwordInput.text?.toString().orEmpty())
-            }
-            .setNeutralButton("注册") { _, _ ->
-                doRegister(emailInput.text?.toString().orEmpty(), passwordInput.text?.toString().orEmpty())
-            }
-            .setNegativeButton("取消", null)
-            .show()
-    }
-
-    private fun doLogin(email: String, password: String) {
-        viewLifecycleOwner.lifecycleScope.launch {
-            runCatching { AccountRepository.login(email, password) }
-                .onSuccess {
-                    toast("已登录 ${it.email}")
-                    CredentialSync.downloadAll()
-                    SyncRepository.ensureAttached(requireContext())
-                }
-                .onFailure { toast(it.message ?: "登录失败") }
-        }
-    }
-
-    private fun doRegister(email: String, password: String) {
-        viewLifecycleOwner.lifecycleScope.launch {
-            runCatching { AccountRepository.register(email, password) }
-                .onSuccess {
-                    toast("已注册并登录 ${it.email}")
-                    CredentialSync.downloadAll()
-                    SyncRepository.ensureAttached(requireContext())
-                }
-                .onFailure { toast(it.message ?: "注册失败") }
-        }
+        AccountSheet.show(this)
     }
 
     private fun logoutAccount() {

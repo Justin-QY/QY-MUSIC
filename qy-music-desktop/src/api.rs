@@ -923,10 +923,11 @@ impl Api {
         &self,
         email: &str,
         password: &str,
+        code: &str,
     ) -> Result<AccountAuth, String> {
         self.post_json(
             "/account/register",
-            serde_json::json!({ "email": email, "password": password }),
+            serde_json::json!({ "email": email, "password": password, "code": code }),
         )
         .await
     }
@@ -935,6 +936,29 @@ impl Api {
         self.post_json(
             "/account/login",
             serde_json::json!({ "email": email, "password": password }),
+        )
+        .await
+    }
+
+    /// 发送邮箱验证码：purpose = register / reset
+    pub async fn account_send_code(&self, email: &str, purpose: &str) -> Result<String, String> {
+        self.post_json(
+            "/account/send-code",
+            serde_json::json!({ "email": email, "purpose": purpose }),
+        )
+        .await
+    }
+
+    /// 找回密码：邮箱 + 验证码 + 新密码
+    pub async fn account_reset_password(
+        &self,
+        email: &str,
+        code: &str,
+        new_password: &str,
+    ) -> Result<String, String> {
+        self.post_json(
+            "/account/reset-password",
+            serde_json::json!({ "email": email, "code": code, "newPassword": new_password }),
         )
         .await
     }

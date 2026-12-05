@@ -30,6 +30,10 @@ import com.qymusic.app.databinding.FragmentMusicPlayBinding
 import com.qymusic.app.enums.MusicBridge
 import com.qymusic.app.model.ArtistModel
 import com.qymusic.app.model.MusicModel
+import com.qymusic.app.sync.SyncRemoteInfo
+import com.qymusic.app.sync.SyncRepository
+import com.qymusic.app.sync.SyncSnapshot
+import com.qymusic.app.sync.SyncUi
 import com.qymusic.app.ui.fragment.HomeFragmentDirections
 import com.qymusic.app.utils.SpUtils.getRequired
 import com.qymusic.app.utils.SpUtils.put
@@ -78,6 +82,9 @@ class MusicPlayFragment :
 
   private var isUserTrackProgress = false
 
+  /** 别的设备在出声时的播放信息；本机出声时为 null */
+  private var remoteInfo: SyncRemoteInfo? = null
+
   /**
    * 音乐信息
    */
@@ -90,6 +97,11 @@ class MusicPlayFragment :
     override fun run() {
       if (!isRunningProgress) {
         // 已停止进度
+        return
+      }
+      if (remoteInfo != null) {
+        // 远端在出声：进度由同步状态驱动，不读本机播放器
+        isRunningProgress = false
         return
       }
       if (isUserTrackProgress) {
@@ -163,6 +175,10 @@ class MusicPlayFragment :
     lifecycleScope.launch {
       // 更新音乐进度
       mainViewModel.currentPosition.collect {
+        if (remoteInfo != null) {
+          // 远端在出声：本机进度没意义，不能拿它去 seek 本机播放器
+          return@collect
+        }
         if (it != musicInfo.currentPosition) {
           mediaController.seekTo(it)
         }
@@ -175,7 +191,15 @@ class MusicPlayFragment :
     viewLifecycleOwner.lifecycleScope.launch {
       // 监听歌曲信息
       mainViewModel.musicModel.collect { musicInfo ->
-        binding.m = musicInfo
+        if (remoteInfo == null) {
+          binding.m = musicInfo
+        }
+      }
+    }
+    // 跨设备同步：别的设备在出声时，播放页显示那台设备的歌并变成遥控器
+    viewLifecycleOwner.lifecycleScope.launch {
+      SyncRepository.snapshot.collect { snapshot ->
+        applySyncSnapshot(snapshot)
       }
     }
   }
@@ -217,6 +241,11 @@ class MusicPlayFragment :
         isUserTrackProgress = false
         // 用户结束拖动时
         val target = seekBar?.progress?.toLong() ?: 0L
+        if (remoteInfo != null) {
+          // 远端在出声：把进度发给服务端，由出声设备去 seek
+          sendSyncCommand("seek", target)
+          return
+        }
         mediaController.seekTo(target)
         // 拖动打断了进度轮询，这里恢复，否则拖完之后进度条不再前进
         if (mediaController.isPlaying) {
@@ -225,11 +254,24 @@ class MusicPlayFragment :
       }
     })
 
+    binding.syncChip.setOnClickListener {
+      SyncUi.showDevicePicker(requireContext())
+    }
+
     binding.btnPlay.setOnClickListener {
-      handlePlayOrPause(it)
+      val remote = remoteInfo
+      if (remote != null) {
+        sendSyncCommand(if (remote.playing) "pause" else "play")
+      } else {
+        handlePlayOrPause(it)
+      }
     }
 
     binding.btnPrev.setOnClickListener {
+      if (remoteInfo != null) {
+        sendSyncCommand("prev")
+        return@setOnClickListener
+      }
       // 上一首
       if (mediaController.mediaItemCount == 1 && mediaController.repeatMode == Player.REPEAT_MODE_ALL) {
         mediaController.seekToDefaultPosition()
@@ -243,6 +285,10 @@ class MusicPlayFragment :
     }
 
     binding.btnNext.setOnClickListener {
+      if (remoteInfo != null) {
+        sendSyncCommand("next")
+        return@setOnClickListener
+      }
       // 下一首
       if (mediaController.mediaItemCount == 1 && mediaController.repeatMode == Player.REPEAT_MODE_ALL) {
         mediaController.seekToDefaultPosition()
@@ -321,6 +367,97 @@ class MusicPlayFragment :
     }
   }
 
+  // ------------------------------------------------------------------ 跨设备同步
+
+  /** 把遥控命令发给服务端（由正在出声的设备执行） */
+  private fun sendSyncCommand(type: String, positionMs: Long? = null) {
+    viewLifecycleOwner.lifecycleScope.launch {
+      SyncRepository.command(type, positionMs = positionMs)
+    }
+  }
+
+  /**
+   * 同步状态变化：别的设备在出声时，播放页显示那台设备的歌，按钮变成遥控器。
+   */
+  private fun applySyncSnapshot(snapshot: SyncSnapshot?) {
+    val synced = SPConfig.isAccountLoggedIn() && SyncRepository.isJoined
+    val remote = if (synced) SyncRepository.remoteInfo(snapshot) else null
+
+    binding.syncChip.isVisible = synced
+    if (synced) {
+      binding.tvSyncDevice.text = if (remote == null) {
+        "本机正在出声"
+      } else {
+        "正在由「${remote.deviceName}」出声"
+      }
+    }
+
+    val wasRemote = remoteInfo != null
+    remoteInfo = remote
+    // 远端出声时，下载 / 音质 / 循环 / 收藏 / 队列都是本机概念，隐藏掉
+    binding.btnDownload.isVisible = remote == null
+    binding.btnMode.isVisible = remote == null
+    binding.btnQuality.isVisible = remote == null
+    binding.btnFavorite.isVisible = remote == null
+    binding.btnPlaylist.isVisible = remote == null
+
+    if (remote == null) {
+      if (wasRemote) {
+        restoreLocal()
+      }
+      return
+    }
+    renderRemote(remote)
+  }
+
+  private fun renderRemote(remote: SyncRemoteInfo) {
+    if (!isUserTrackProgress) {
+      // 用户正在拖动进度时不要把滑块拽回去
+      val track = remote.track
+      val model = track?.toMusicModel() ?: MusicModel()
+      model.currentPosition = remote.positionMs
+      binding.m = model
+      binding.musicSeekbar.max = ((track?.duration ?: 0L) * 1000L).toInt()
+      binding.musicSeekbar.progress = remote.positionMs.toInt()
+    }
+    renderRemotePlayBtn(remote.playing)
+  }
+
+  private fun renderRemotePlayBtn(playing: Boolean) {
+    binding.playLoading.isVisible = false
+    binding.btnPlay.apply {
+      val target = if (playing) TAG_PLAY else TAG_PAUSE
+      if (tag != target) {
+        tag = target
+        icon = AppCompatResources.getDrawable(
+          requireContext(),
+          if (playing) R.drawable.play_anim else R.drawable.pause_anim
+        )
+        background = AppCompatResources.getDrawable(
+          requireContext(),
+          if (playing) R.drawable.bg_play_anim else R.drawable.bg_pause_anim
+        )
+      }
+      icon.startAnimation()
+      background.startAnimation()
+    }
+  }
+
+  /** 出声设备切回本机后，用本机播放器状态重新渲染 */
+  private fun restoreLocal() {
+    binding.m = mainViewModel.musicModel.value
+    val controller = _mediaController ?: return
+    val duration = controller.duration
+    if (duration > 0) {
+      binding.musicSeekbar.max = duration.toInt()
+    }
+    binding.musicSeekbar.progress = controller.currentPosition.toInt()
+    updatePlayBtn(controller.isPlaying)
+    if (controller.isPlaying) {
+      runProgress()
+    }
+  }
+
   private fun handlePlayOrPause(v: View? = null): Boolean {
     // 播放状态修改
     if (mediaController.currentMediaItem == null) {
@@ -370,6 +507,10 @@ class MusicPlayFragment :
     Log.i(TAG, "onMediaItemTransition")
     if (mediaItem == null) {
       // 播放队列为空时不覆盖当前歌曲，避免底栏被意外隐藏
+      return
+    }
+    if (remoteInfo != null) {
+      // 远端在出声，界面显示的是那台设备的歌
       return
     }
     binding.musicSeekbar.max = 0//mediaItem?.mediaMetadata?.extras?.getInt("Duration") ?: 0
@@ -476,6 +617,12 @@ class MusicPlayFragment :
    * 更新播放按钮
    */
   private fun updatePlayBtn(isPlaying: Boolean) {
+    val remote = remoteInfo
+    if (remote != null) {
+      // 远端在出声：按钮反映那台设备的播放状态
+      renderRemotePlayBtn(remote.playing)
+      return
+    }
     // playWhenReady 已经为 true、但播放器还没真正发声：正在解析 / 缓冲，保持转圈。
     // 结束（ENDED）不算加载，避免播完后一直转圈。
     val loading = mediaController.playWhenReady &&

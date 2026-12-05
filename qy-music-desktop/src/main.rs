@@ -136,6 +136,8 @@ enum Msg {
     SyncFailed(String),
     AccountAuth(AccountAuth),
     AccountCredentials(Vec<CredentialDto>),
+    AccountCodeSent,
+    AccountResetOk,
     AccountFailed(String),
     Err(String),
 }
@@ -409,10 +411,18 @@ struct App {
     theme_dirty: bool,
     sync: SyncClient,
     device_sync_open: bool,
+    /// 底栏「出声设备」小窗
+    device_picker_open: bool,
     sync_gen: Arc<AtomicU64>,
     account_error: Option<String>,
     account_email_input: String,
     account_password_input: String,
+    /// 邮箱验证码输入
+    account_code_input: String,
+    /// login / register / reset
+    account_mode: String,
+    /// 验证码重发倒计时结束时间
+    account_code_cooldown: Option<Instant>,
 }
 
 impl App {
@@ -492,10 +502,14 @@ impl App {
             theme_dirty: true,
             sync: SyncClient::default(),
             device_sync_open: false,
+            device_picker_open: false,
             sync_gen: Arc::new(AtomicU64::new(0)),
             account_error: None,
             account_email_input: String::new(),
             account_password_input: String::new(),
+            account_code_input: String::new(),
+            account_mode: "login".to_string(),
+            account_code_cooldown: None,
         };
         app.load_home();
         app.ensure_device_identity();
@@ -555,6 +569,40 @@ impl App {
             .as_ref()
             .map(|s| s.state.active_device_id == self.store.device_id)
             .unwrap_or(false)
+    }
+
+    /// 别的设备在出声时的播放信息：歌曲、进度（秒）、是否在播、出声设备名。
+    /// 本机出声或还没接入同步时返回 None。
+    fn remote_playback(&self) -> Option<(Option<SyncTrack>, f64, bool, String)> {
+        if !self.sync_joined() {
+            return None;
+        }
+        let snapshot = self.sync.snapshot.as_ref()?;
+        let state = &snapshot.state;
+        if state.active_device_id.trim().is_empty()
+            || state.active_device_id == self.store.device_id
+        {
+            return None;
+        }
+        let elapsed = if state.playing {
+            (snapshot.server_time - state.updated_at).max(0) as f64 / 1000.0
+        } else {
+            0.0
+        };
+        let position = state.position_ms.max(0) as f64 / 1000.0 + elapsed;
+        let device_name = snapshot
+            .devices
+            .iter()
+            .find(|d| d.id == state.active_device_id)
+            .map(|d| d.name.clone())
+            .filter(|n| !n.trim().is_empty())
+            .unwrap_or_else(|| "其他设备".to_string());
+        Some((state.track.clone(), position, state.playing, device_name))
+    }
+
+    /// 发一条遥控命令（play / pause / prev / next / seek）
+    fn send_sync_kind(&mut self, kind: &str) {
+        self.send_sync_command(serde_json::json!({ "type": kind }));
     }
 
     /// 每次会话变化都重新起一个轮询任务；旧任务靠 generation 自行退出
@@ -798,8 +846,13 @@ impl App {
     fn account_login(&mut self, register: bool) {
         let email = self.account_email_input.trim().to_string();
         let password = self.account_password_input.clone();
+        let code = self.account_code_input.trim().to_string();
         if email.is_empty() || password.is_empty() {
             self.account_error = Some("请输入邮箱和密码".to_string());
+            return;
+        }
+        if register && code.is_empty() {
+            self.account_error = Some("请输入邮箱验证码".to_string());
             return;
         }
         self.account_error = None;
@@ -807,13 +860,69 @@ impl App {
         let tx = self.tx.clone();
         self.rt.spawn(async move {
             let result = if register {
-                api.account_register(&email, &password).await
+                api.account_register(&email, &password, &code).await
             } else {
                 api.account_login(&email, &password).await
             };
             match result {
                 Ok(auth) => {
                     let _ = tx.send(Msg::AccountAuth(auth));
+                }
+                Err(e) => {
+                    let _ = tx.send(Msg::AccountFailed(e));
+                }
+            }
+        });
+    }
+
+    /// 发送邮箱验证码（register=注册，reset=找回密码），成功后进入 60 秒倒计时
+    fn account_send_code(&mut self) {
+        let email = self.account_email_input.trim().to_string();
+        if email.is_empty() {
+            self.account_error = Some("请先输入邮箱".to_string());
+            return;
+        }
+        let purpose = if self.account_mode == "register" {
+            "register"
+        } else {
+            "reset"
+        };
+        self.account_error = None;
+        self.account_code_cooldown = Some(Instant::now() + Duration::from_secs(60));
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        self.rt.spawn(async move {
+            match api.account_send_code(&email, purpose).await {
+                Ok(_) => {
+                    let _ = tx.send(Msg::AccountCodeSent);
+                }
+                Err(e) => {
+                    let _ = tx.send(Msg::AccountFailed(e));
+                }
+            }
+        });
+    }
+
+    /// 找回密码：邮箱 + 验证码 + 新密码
+    fn account_reset_password(&mut self) {
+        let email = self.account_email_input.trim().to_string();
+        let code = self.account_code_input.trim().to_string();
+        let password = self.account_password_input.clone();
+        if email.is_empty() || password.is_empty() {
+            self.account_error = Some("请输入邮箱和新密码".to_string());
+            return;
+        }
+        if code.is_empty() {
+            self.account_error = Some("请输入邮箱验证码".to_string());
+            return;
+        }
+        self.account_error = None;
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        self.rt.spawn(async move {
+            match api.account_reset_password(&email, &code, &password).await {
+                Ok(_) => {
+                    let _ = tx.send(Msg::AccountResetOk);
                 }
                 Err(e) => {
                     let _ = tx.send(Msg::AccountFailed(e));
@@ -2081,16 +2190,30 @@ impl App {
                 self.store.account_expires_at = auth.expires_at;
                 self.account_error = None;
                 self.account_password_input.clear();
+                self.account_code_input.clear();
+                self.account_mode = "login".to_string();
                 self.save_store();
                 self.toast(format!("已登录 {}", auth.email));
                 self.download_credentials();
                 self.start_account_attach();
+            }
+            Msg::AccountCodeSent => {
+                self.toast("验证码已发送，请查收邮件");
+            }
+            Msg::AccountResetOk => {
+                self.account_error = None;
+                self.account_password_input.clear();
+                self.account_code_input.clear();
+                self.account_mode = "login".to_string();
+                self.toast("密码已重置，请用新密码登录");
             }
             Msg::AccountCredentials(list) => {
                 self.apply_credentials(list);
             }
             Msg::AccountFailed(error) => {
                 self.account_error = Some(error);
+                // 发送验证码失败时不要让用户白等 60 秒
+                self.account_code_cooldown = None;
                 self.sync.attach_busy = false;
             }
             Msg::Err(text) => {
@@ -3741,6 +3864,14 @@ impl App {
 
     fn player_panel(&mut self, ctx: &egui::Context) {
         let p = Palette::from_ctx(ctx);
+        // 别的设备在出声时，底栏显示那台设备正在放的歌，按钮变成遥控器
+        let remote = self.remote_playback();
+        let remote_track = remote.as_ref().and_then(|(track, _, _, _)| track.clone());
+        let remote_pos = remote.as_ref().map(|(_, pos, _, _)| *pos).unwrap_or(0.0);
+        let remote_playing = remote.as_ref().map(|(_, _, playing, _)| *playing).unwrap_or(false);
+        let remote_device = remote.as_ref().map(|(_, _, _, name)| name.clone());
+        let is_remote = remote.is_some();
+
         egui::TopBottomPanel::bottom("player")
             .exact_height(104.0)
             .frame(
@@ -3756,12 +3887,21 @@ impl App {
                 };
                 let music = self.player.current().cloned();
                 let has_track = music.is_some();
-                let total_duration = if duration > 0.0 {
+                let total_duration = if is_remote {
+                    remote_track
+                        .as_ref()
+                        .map(|t| t.duration as f64)
+                        .unwrap_or(0.0)
+                } else if duration > 0.0 {
                     duration
                 } else {
                     music.as_ref().map(|m| m.duration as f64).unwrap_or(0.0)
                 };
-                let shown_pos = self.player.seek_preview.unwrap_or(position);
+                let shown_pos = if is_remote {
+                    remote_pos
+                } else {
+                    self.player.seek_preview.unwrap_or(position)
+                };
 
                 ui.horizontal_centered(|ui| {
                     // ---- 左侧：封面与歌曲信息
@@ -3769,7 +3909,14 @@ impl App {
                         egui::vec2(252.0, 64.0),
                         Layout::left_to_right(Align::Center),
                         |ui| {
-                            let cover = music.as_ref().map(|m| m.cover()).unwrap_or_default();
+                            let cover = if let Some(track) = remote_track.as_ref() {
+                                track.pic.clone()
+                            } else {
+                                music
+                                    .as_ref()
+                                    .map(|m| m.cover().to_string())
+                                    .unwrap_or_default()
+                            };
                             let (rect, _) =
                                 ui.allocate_exact_size(Vec2::splat(60.0), Sense::hover());
                             let texture = self.textures.get(ui.ctx(), &cover).map(|t| t.id());
@@ -3777,7 +3924,29 @@ impl App {
                             ui.add_space(10.0);
                             ui.vertical(|ui| {
                                 ui.set_width(128.0);
-                                if let Some(music) = music.as_ref() {
+                                if let Some(track) = remote_track.as_ref() {
+                                    ui.label(
+                                        RichText::new(ellipsize(&track.name, 14))
+                                            .size(14.5)
+                                            .strong()
+                                            .color(p.text),
+                                    );
+                                    ui.add_space(2.0);
+                                    ui.label(
+                                        RichText::new(ellipsize(&track.artist, 18))
+                                            .size(11.5)
+                                            .color(p.weak),
+                                    );
+                                    ui.add_space(2.0);
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "正在由「{}」出声",
+                                            remote_device.clone().unwrap_or_default()
+                                        ))
+                                        .size(11.0)
+                                        .color(p.accent),
+                                    );
+                                } else if let Some(music) = music.as_ref() {
                                     ui.label(
                                         RichText::new(ellipsize(music.title(), 14))
                                             .size(14.5)
@@ -3806,12 +3975,14 @@ impl App {
                                 }
                             });
                             if let Some(music) = music.as_ref() {
-                                let favorite = self.store.is_favorite(music);
-                                if theme::icon_button(ui, Icon::Heart, 30.0, favorite)
-                                    .on_hover_text(if favorite { "取消收藏" } else { "收藏" })
-                                    .clicked()
-                                {
-                                    self.toggle_favorite(music);
+                                if !is_remote {
+                                    let favorite = self.store.is_favorite(music);
+                                    if theme::icon_button(ui, Icon::Heart, 30.0, favorite)
+                                        .on_hover_text(if favorite { "取消收藏" } else { "收藏" })
+                                        .clicked()
+                                    {
+                                        self.toggle_favorite(music);
+                                    }
                                 }
                             }
                         },
@@ -3829,12 +4000,23 @@ impl App {
                                 ui.add_space(((center_w - controls_w) * 0.5).max(0.0));
                                 ui.spacing_mut().item_spacing.x = 14.0;
                                 if theme::icon_button(ui, Icon::Prev, 36.0, false).clicked() {
-                                    self.prev_track();
+                                    if is_remote {
+                                        self.send_sync_kind("prev");
+                                    } else {
+                                        self.prev_track();
+                                    }
                                 }
                                 let can_play =
-                                    has_track || !self.player.queue.is_empty();
-                                if theme::play_button(ui, playing, can_play).clicked() {
-                                    if self.player.index.is_none()
+                                    is_remote || has_track || !self.player.queue.is_empty();
+                                let shown_playing = if is_remote { remote_playing } else { playing };
+                                if theme::play_button(ui, shown_playing, can_play).clicked() {
+                                    if is_remote {
+                                        self.send_sync_kind(if remote_playing {
+                                            "pause"
+                                        } else {
+                                            "play"
+                                        });
+                                    } else if self.player.index.is_none()
                                         && !self.player.queue.is_empty()
                                     {
                                         self.play_at(0);
@@ -3843,7 +4025,11 @@ impl App {
                                     }
                                 }
                                 if theme::icon_button(ui, Icon::Next, 36.0, false).clicked() {
-                                    self.next_track();
+                                    if is_remote {
+                                        self.send_sync_kind("next");
+                                    } else {
+                                        self.next_track();
+                                    }
                                 }
                             });
                             ui.add_space(3.0);
@@ -3863,17 +4049,29 @@ impl App {
                                     0.0
                                 };
                                 let bar = theme::progress_bar(ui, bar_w, fraction);
-                                if let Some(f) = bar.value {
-                                    self.player.seek_preview =
-                                        Some(f * total_duration.max(0.0));
-                                }
-                                if bar.response.drag_stopped() || bar.response.clicked() {
-                                    let target = self
-                                        .player
-                                        .seek_preview
-                                        .take()
-                                        .unwrap_or(shown_pos);
-                                    self.seek_to(target);
+                                if is_remote {
+                                    // 远端进度：拖完把位置发给服务端，由出声设备 seek
+                                    if bar.response.drag_stopped() || bar.response.clicked() {
+                                        let target = bar.value.unwrap_or(fraction)
+                                            * total_duration.max(0.0);
+                                        self.send_sync_command(serde_json::json!({
+                                            "type": "seek",
+                                            "positionMs": (target * 1000.0) as i64,
+                                        }));
+                                    }
+                                } else {
+                                    if let Some(f) = bar.value {
+                                        self.player.seek_preview =
+                                            Some(f * total_duration.max(0.0));
+                                    }
+                                    if bar.response.drag_stopped() || bar.response.clicked() {
+                                        let target = self
+                                            .player
+                                            .seek_preview
+                                            .take()
+                                            .unwrap_or(shown_pos);
+                                        self.seek_to(target);
+                                    }
                                 }
                                 ui.label(
                                     RichText::new(fmt_time(total_duration))
@@ -3881,16 +4079,23 @@ impl App {
                                         .monospace()
                                         .color(p.weak),
                                 );
-                                if self.player.loading {
+                                if self.player.loading && !is_remote {
                                     ui.spinner();
                                 }
                             });
                         },
                     );
 
-                    // ---- 右侧：队列 / 歌词 / 音量
+                    // ---- 右侧：出声设备 / 队列 / 歌词 / 音量
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
+                        let device_active = is_remote || self.device_picker_open;
+                        if theme::icon_button(ui, Icon::Device, 34.0, device_active)
+                            .on_hover_text("出声设备")
+                            .clicked()
+                        {
+                            self.device_picker_open = !self.device_picker_open;
+                        }
                         if theme::icon_button(ui, Icon::Queue, 34.0, self.queue_open)
                             .on_hover_text("播放队列")
                             .clicked()
@@ -4161,43 +4366,133 @@ impl App {
         let mut open = self.device_sync_open;
         let mut do_login = false;
         let mut do_register = false;
+        let mut do_reset = false;
+        let mut do_send_code = false;
         let mut do_logout = false;
         let mut select: Option<String> = None;
         let mut command: Option<&'static str> = None;
+        let cooldown_left = self
+            .account_code_cooldown
+            .map(|t| t.saturating_duration_since(Instant::now()).as_secs())
+            .unwrap_or(0);
 
         egui::Window::new("设备同步")
             .open(&mut open)
             .default_width(400.0)
             .show(ctx, |ui| {
+                if !logged_in {
+                    // ---- 账号登录 / 注册 / 找回密码
+                    ui.vertical_centered(|ui| {
+                        ui.add_space(4.0);
+                        ui.label(theme::title_rich("QY MUSIC 账号", 18.0));
+                        ui.add_space(2.0);
+                        ui.label(
+                            RichText::new("同一账号的手机 / 电脑互联 · 平台登录态云同步")
+                                .size(12.0)
+                                .color(Palette::from_ctx(ctx).weak),
+                        );
+                    });
+                    ui.add_space(12.0);
+
+                    theme::segmented(
+                        ui,
+                        &mut self.account_mode,
+                        &[
+                            ("login", "登录"),
+                            ("register", "注册"),
+                            ("reset", "找回密码"),
+                        ],
+                    );
+                    ui.add_space(12.0);
+
+                    let p = Palette::from_ctx(ctx);
+                    theme::card(ui, |ui| {
+                        ui.label(RichText::new("邮箱").size(12.0).color(p.weak));
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.account_email_input)
+                                .hint_text("name@example.com")
+                                .desired_width(f32::INFINITY),
+                        );
+                        ui.add_space(10.0);
+                        ui.label(
+                            RichText::new(if self.account_mode == "reset" {
+                                "新密码"
+                            } else {
+                                "密码"
+                            })
+                            .size(12.0)
+                            .color(p.weak),
+                        );
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.account_password_input)
+                                .hint_text("6~64 位")
+                                .password(true)
+                                .desired_width(f32::INFINITY),
+                        );
+
+                        if self.account_mode != "login" {
+                            ui.add_space(10.0);
+                            ui.label(RichText::new("邮箱验证码").size(12.0).color(p.weak));
+                            ui.horizontal(|ui| {
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut self.account_code_input)
+                                        .hint_text("6 位数字")
+                                        .desired_width(150.0),
+                                );
+                                ui.add_enabled_ui(cooldown_left == 0, |ui| {
+                                    if ui.button("获取验证码").clicked() {
+                                        do_send_code = true;
+                                    }
+                                });
+                                if cooldown_left > 0 {
+                                    ui.label(
+                                        RichText::new(format!("{cooldown_left}s 后重发"))
+                                            .size(12.0)
+                                            .color(p.weak),
+                                    );
+                                }
+                            });
+                        }
+                    });
+
+                    if let Some(error) = error {
+                        ui.add_space(8.0);
+                        ui.colored_label(Color32::from_rgb(220, 90, 90), error);
+                    }
+
+                    ui.add_space(12.0);
+                    let submit_text = match self.account_mode.as_str() {
+                        "register" => "注册并登录",
+                        "reset" => "重置密码",
+                        _ => "登录",
+                    };
+                    ui.vertical_centered(|ui| {
+                        if theme::accent_button(ui, submit_text).clicked() {
+                            match self.account_mode.as_str() {
+                                "register" => do_register = true,
+                                "reset" => do_reset = true,
+                                _ => do_login = true,
+                            }
+                        }
+                    });
+                    ui.add_space(8.0);
+                    ui.vertical_centered(|ui| {
+                        ui.label(
+                            RichText::new(match self.account_mode.as_str() {
+                                "register" => "验证码 10 分钟内有效，填写邮箱收到的 6 位数字",
+                                "reset" => "验证码会发到你的邮箱，验证通过后即可设置新密码",
+                                _ => "登录后同一账号的手机 / 电脑自动互联",
+                            })
+                            .size(11.5)
+                            .color(p.weak),
+                        );
+                    });
+                    return;
+                }
+
                 if let Some(error) = error {
                     ui.colored_label(Color32::from_rgb(220, 90, 90), error);
                     ui.add_space(6.0);
-                }
-
-                if !logged_in {
-                    ui.label("未登录账号。登录后同一账号的手机 / 电脑可以互相控制、切换由谁出声。");
-                    ui.add_space(8.0);
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.account_email_input)
-                            .hint_text("邮箱")
-                            .desired_width(220.0),
-                    );
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.account_password_input)
-                            .hint_text("密码（6~64 位）")
-                            .password(true)
-                            .desired_width(220.0),
-                    );
-                    ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        if ui.button("登录").clicked() {
-                            do_login = true;
-                        }
-                        if ui.button("注册").clicked() {
-                            do_register = true;
-                        }
-                    });
-                    return;
                 }
 
                 ui.label(format!("账号：{}", self.store.account_email));
@@ -4292,6 +4587,12 @@ impl App {
         if do_register {
             self.account_login(true);
         }
+        if do_reset {
+            self.account_reset_password();
+        }
+        if do_send_code {
+            self.account_send_code();
+        }
         if do_logout {
             self.account_logout();
         }
@@ -4300,6 +4601,62 @@ impl App {
         }
         if let Some(kind) = command {
             self.send_sync_command(serde_json::json!({ "type": kind }));
+        }
+    }
+
+    /// 底栏「出声设备」小窗：点设备即可切换由谁出声（Spotify Connect 那种）
+    fn device_picker_window(&mut self, ctx: &egui::Context) {
+        if !self.device_picker_open {
+            return;
+        }
+        let snapshot = self.sync.snapshot.clone();
+        let self_id = self.store.device_id.clone();
+        let logged_in = self.account_logged_in();
+        let mut open = self.device_picker_open;
+        let mut select: Option<String> = None;
+
+        egui::Window::new("出声设备")
+            .open(&mut open)
+            .default_width(300.0)
+            .show(ctx, |ui| {
+                if !logged_in {
+                    ui.label("未登录账号。登录后同一账号的手机 / 电脑可以互相控制、切换由谁出声。");
+                    return;
+                }
+                let Some(snapshot) = snapshot else {
+                    ui.label("正在连接同步服务…");
+                    return;
+                };
+                if snapshot.devices.is_empty() {
+                    ui.label("还没有设备接入，用同一个邮箱登录另一台设备即可。");
+                    return;
+                }
+                for device in &snapshot.devices {
+                    let mut label = if device.name.trim().is_empty() {
+                        "未命名设备".to_string()
+                    } else {
+                        device.name.clone()
+                    };
+                    if !device.platform.trim().is_empty() {
+                        label.push_str(&format!("（{}）", device.platform));
+                    }
+                    if device.id == self_id {
+                        label.push_str(" 本机");
+                    }
+                    if device.active {
+                        label.push_str(" 正在出声");
+                    }
+                    ui.add_enabled_ui(!device.active, |ui| {
+                        if ui.button(label).clicked() {
+                            select = Some(device.id.clone());
+                        }
+                    });
+                }
+            });
+
+        self.device_picker_open = open;
+        if let Some(target) = select {
+            self.request_select_output(target);
         }
     }
 
@@ -4418,6 +4775,7 @@ impl eframe::App for App {
         }
         self.central(ctx);
         self.device_sync_window(ctx);
+        self.device_picker_window(ctx);
         self.toast_ui(ctx);
 
         ctx.request_repaint_after(Duration::from_millis(200));

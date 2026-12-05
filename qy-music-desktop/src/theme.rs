@@ -356,6 +356,8 @@ pub enum Icon {
     Volume,
     Queue,
     Lyrics,
+    /// 跨设备：显示器 + 手机
+    Device,
     Close,
     Plus,
     /// 标题栏：最小化
@@ -514,6 +516,23 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color3
                 color,
                 Stroke::NONE,
             ));
+        }
+        Icon::Device => {
+            // 显示器 + 手机：跨设备
+            painter.rect_stroke(
+                Rect::from_min_max(pt(-0.36, -0.26), pt(0.12, 0.12)),
+                CornerRadius::same(2),
+                stroke,
+                StrokeKind::Middle,
+            );
+            painter.line_segment([pt(-0.12, 0.12), pt(-0.12, 0.22)], stroke);
+            painter.line_segment([pt(-0.24, 0.22), pt(0.0, 0.22)], stroke);
+            painter.rect_stroke(
+                Rect::from_min_max(pt(0.18, -0.04), pt(0.36, 0.30)),
+                CornerRadius::same(2),
+                stroke,
+                StrokeKind::Middle,
+            );
         }
         Icon::Close => {
             painter.line_segment([pt(-0.18, -0.18), pt(0.18, 0.18)], stroke);

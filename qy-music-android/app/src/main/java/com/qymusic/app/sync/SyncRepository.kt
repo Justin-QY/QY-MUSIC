@@ -13,6 +13,19 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 
 /**
+ * 别的设备在出声时的播放信息。
+ *
+ * 位置已经按「服务端时间 - 状态更新时间」补偿过，界面直接用即可。
+ */
+data class SyncRemoteInfo(
+  val track: SyncTrack?,
+  val positionMs: Long,
+  val playing: Boolean,
+  val deviceId: String,
+  val deviceName: String,
+)
+
+/**
  * 跨设备同步的 HTTP 层。
  *
  * MVP 用轮询：客户端每秒拉一次 [poll]，出声设备每 2 秒 [report] 一次真实进度。
@@ -41,6 +54,46 @@ object SyncRepository {
   val isJoined: Boolean get() = SPConfig.hasSyncSession()
 
   val isActive: Boolean get() = _snapshot.value?.state?.activeDeviceId == deviceId
+
+  /**
+   * 别的设备在出声时的播放信息；本机出声或还没接入同步时返回 null。
+   *
+   * 界面（底栏 / 播放页）靠它判断现在该显示谁的歌、按钮该发给谁。
+   */
+  fun remoteInfo(snapshot: SyncSnapshot? = _snapshot.value): SyncRemoteInfo? {
+    if (snapshot == null || !isJoined) {
+      return null
+    }
+    val state = snapshot.state
+    val active = state.activeDeviceId
+    if (active.isNullOrBlank() || active == deviceId) {
+      return null
+    }
+    val elapsed =
+      if (state.playing) (snapshot.serverTime - state.updatedAt).coerceAtLeast(0L) else 0L
+    val device = snapshot.devices.firstOrNull { it.id == active }
+    return SyncRemoteInfo(
+      track = state.track,
+      positionMs = (state.positionMs + elapsed).coerceAtLeast(0L),
+      playing = state.playing,
+      deviceId = active,
+      deviceName = device?.name?.takeIf { it.isNotBlank() } ?: "其他设备",
+    )
+  }
+
+  /** 当前是否有别的设备在出声 */
+  val isRemoteActive: Boolean get() = remoteInfo() != null
+
+  /** 当前出声设备的名字；本机出声时返回本机名 */
+  fun activeDeviceName(snapshot: SyncSnapshot? = _snapshot.value): String? {
+    val active = snapshot?.state?.activeDeviceId ?: return null
+    if (active == deviceId) {
+      return deviceName()
+    }
+    return snapshot.devices.firstOrNull { it.id == active }?.name?.takeIf { it.isNotBlank() }
+  }
+
+  private fun deviceName(): String = SPConfig.syncDeviceName().ifBlank { "本机" }
 
   val code: String get() = _snapshot.value?.state?.code.orEmpty()
 

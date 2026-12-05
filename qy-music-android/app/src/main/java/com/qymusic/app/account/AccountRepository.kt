@@ -21,13 +21,28 @@ object AccountRepository {
 
   val email: String get() = SPConfig.accountEmail()
 
-  suspend fun register(email: String, password: String): AccountAuth =
-    post<AccountAuth>("$PATH/register", listOf("email" to email, "password" to password))
-      .also { save(it) }
+  /** 发送邮箱验证码：purpose = register（注册）/ reset（找回密码） */
+  suspend fun sendCode(email: String, purpose: String) {
+    post<String>("$PATH/send-code", listOf("email" to email, "purpose" to purpose))
+  }
+
+  suspend fun register(email: String, password: String, code: String): AccountAuth =
+    post<AccountAuth>(
+      "$PATH/register",
+      listOf("email" to email, "password" to password, "code" to code),
+    ).also { save(it) }
 
   suspend fun login(email: String, password: String): AccountAuth =
     post<AccountAuth>("$PATH/login", listOf("email" to email, "password" to password))
       .also { save(it) }
+
+  /** 找回密码：邮箱 + 验证码 + 新密码，成功后不会自动登录 */
+  suspend fun resetPassword(email: String, code: String, newPassword: String) {
+    post<String>(
+      "$PATH/reset-password",
+      listOf("email" to email, "code" to code, "newPassword" to newPassword),
+    )
+  }
 
   suspend fun info(): AccountInfo = get("$PATH/info")
 

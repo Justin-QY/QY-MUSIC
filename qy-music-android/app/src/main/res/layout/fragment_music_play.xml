@@ -71,6 +71,44 @@
             app:layout_constraintTop_toBottomOf="@id/music_name"
             tools:text="@string/app_name" />
 
+        <!-- 出声设备徽标：登录账号并接入同步后显示，点一下切换由谁出声 -->
+        <LinearLayout
+            android:id="@+id/sync_chip"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_sync_chip"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="10dp"
+            android:paddingTop="5dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="5dp"
+            android:visibility="gone"
+            app:layout_constraintStart_toStartOf="@id/music_cover"
+            app:layout_constraintTop_toTopOf="@id/music_cover"
+            tools:visibility="visible">
+
+            <ImageView
+                android:layout_width="14dp"
+                android:layout_height="14dp"
+                android:contentDescription="出声设备"
+                android:src="@drawable/ic_sync_device"
+                app:tint="#FFFFFFFF" />
+
+            <TextView
+                android:id="@+id/tv_sync_device"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:maxLines="1"
+                android:textColor="#FFFFFFFF"
+                android:textSize="11sp"
+                tools:text="正在由「PC-A」出声" />
+
+        </LinearLayout>
+
         <ImageButton
             android:id="@+id/btn_download"
             android:layout_width="@dimen/_30sdp"

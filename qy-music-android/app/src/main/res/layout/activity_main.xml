@@ -76,6 +76,46 @@
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintTop_toTopOf="parent" />
 
+                <!-- 同步状态条：登录账号并接入同步后显示，点一下切换出声设备 -->
+                <LinearLayout
+                    android:id="@+id/sync_row"
+                    hit="@{true}"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="20dp"
+                    android:paddingTop="6dp"
+                    android:paddingEnd="20dp"
+                    android:visibility="gone"
+                    app:layout_constraintEnd_toEndOf="parent"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintTop_toTopOf="parent"
+                    tools:visibility="visible">
+
+                    <ImageView
+                        android:id="@+id/iv_sync_device"
+                        android:layout_width="14dp"
+                        android:layout_height="14dp"
+                        android:contentDescription="出声设备"
+                        android:src="@drawable/ic_sync_device"
+                        app:tint="?attr/colorPrimary" />
+
+                    <TextView
+                        android:id="@+id/tv_sync_device"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:textAppearance="@style/TextAppearance.Material3.BodySmall"
+                        android:textColor="?attr/colorPrimary"
+                        android:textSize="11sp"
+                        tools:text="正在由「PC-A」出声 · 点此切换设备" />
+
+                </LinearLayout>
+
                 <ImageView
                     android:id="@+id/music_cover"
                     android:layout_width="50dp"
@@ -83,7 +123,7 @@
                     android:layout_marginVertical="7dp"
                     android:layout_marginStart="20dp"
                     app:layout_constraintStart_toStartOf="parent"
-                    app:layout_constraintTop_toTopOf="parent"
+                    app:layout_constraintTop_toBottomOf="@id/sync_row"
                     tools:src="@tools:sample/avatars" />
 
                 <TextView
@@ -121,9 +161,23 @@
                     android:id="@+id/btn_favorite"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="12dp"
+                    android:layout_marginEnd="8dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:src="@drawable/ic_favorite"
+                    app:layout_constraintBottom_toBottomOf="@id/music_cover"
+                    app:layout_constraintEnd_toStartOf="@id/btn_prev"
+                    app:layout_constraintTop_toTopOf="@id/music_cover" />
+
+                <androidx.appcompat.widget.AppCompatImageButton
+                    hit="@{true}"
+                    android:id="@+id/btn_prev"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="上一首"
+                    android:src="@drawable/baseline_skip_previous_24"
+                    app:tint="?attr/colorOnSurface"
                     app:layout_constraintBottom_toBottomOf="@id/music_cover"
                     app:layout_constraintEnd_toStartOf="@id/btn_play"
                     app:layout_constraintTop_toTopOf="@id/music_cover" />
@@ -133,9 +187,24 @@
                     android:id="@+id/btn_play"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="20dp"
+                    android:layout_marginEnd="8dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:src="@drawable/baseline_play_arrow_24"
+                    app:tint="?attr/colorOnSurface"
+                    app:layout_constraintBottom_toBottomOf="@id/music_cover"
+                    app:layout_constraintEnd_toStartOf="@id/btn_next"
+                    app:layout_constraintTop_toTopOf="@id/music_cover" />
+
+                <androidx.appcompat.widget.AppCompatImageButton
+                    hit="@{true}"
+                    android:id="@+id/btn_next"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="20dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="下一首"
+                    android:src="@drawable/baseline_skip_next_24"
+                    app:tint="?attr/colorOnSurface"
                     app:layout_constraintBottom_toBottomOf="@id/music_cover"
                     app:layout_constraintEnd_toEndOf="parent"
                     app:layout_constraintTop_toTopOf="@id/music_cover" />

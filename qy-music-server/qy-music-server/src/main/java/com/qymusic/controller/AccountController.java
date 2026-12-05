@@ -7,6 +7,9 @@ import com.qymusic.account.AccountService;
 import com.qymusic.account.ChangePasswordRequest;
 import com.qymusic.account.CredentialRequest;
 import com.qymusic.account.CredentialVO;
+import com.qymusic.account.RegisterRequest;
+import com.qymusic.account.ResetPasswordRequest;
+import com.qymusic.account.SendCodeRequest;
 import com.qymusic.annotation.RateLimit;
 import com.qymusic.annotation.RequireLogin;
 import com.qymusic.context.BaseContext;
@@ -46,9 +49,25 @@ public class AccountController {
 
     @RateLimit(time = 3600, count = 5, limitType = RateLimitType.IP, message = "注册过于频繁，请稍后再试")
     @PostMapping("/register")
-    @Operation(summary = "邮箱注册（不验证邮箱）")
-    public Result<AccountAuthVO> register(@RequestBody AccountAuthRequest request) {
-        return Result.success(accountService.register(request.getEmail(), request.getPassword()));
+    @Operation(summary = "邮箱注册（必须邮箱验证码）")
+    public Result<AccountAuthVO> register(@RequestBody RegisterRequest request) {
+        return Result.success(accountService.register(request.getEmail(), request.getPassword(), request.getCode()));
+    }
+
+    @RateLimit(time = 60, count = 3, limitType = RateLimitType.IP, message = "验证码发送过于频繁，请稍后再试")
+    @PostMapping("/send-code")
+    @Operation(summary = "发送邮箱验证码（register=注册，reset=找回密码）")
+    public Result<String> sendCode(@RequestBody SendCodeRequest request) {
+        accountService.sendCode(request.getEmail(), request.getPurpose());
+        return Result.success("ok");
+    }
+
+    @RateLimit(time = 60, count = 5, limitType = RateLimitType.IP, message = "操作过于频繁，请稍后再试")
+    @PostMapping("/reset-password")
+    @Operation(summary = "找回密码（邮箱 + 验证码 + 新密码）")
+    public Result<String> resetPassword(@RequestBody ResetPasswordRequest request) {
+        accountService.resetPassword(request.getEmail(), request.getCode(), request.getNewPassword());
+        return Result.success("ok");
     }
 
     @RateLimit(time = 60, count = 10, limitType = RateLimitType.IP, message = "登录过于频繁，请稍后再试")

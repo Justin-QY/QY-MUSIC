@@ -96,5 +96,8 @@ lx:
 app:
   # 寮哄埗鏇存柊锛氫綆浜庤 versionCode 鐨勫鎴风锛屾湇鍔＄涓嶈繑鍥炰换浣曚笟鍔℃暟鎹?
   min-version-code: 45
+  mail:
+    resend-key: ${RESEND_API_KEY:}
+    from: "${MAIL_FROM:QY MUSIC <no-reply@qyder.com>}"
   update:
     dir: /opt/qy-music/update # update.json 涓?apk 鎵€鍦ㄧ洰褰曪紝閮ㄧ讲鏃舵寕杞?

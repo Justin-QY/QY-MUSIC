@@ -54,5 +54,24 @@ public class AccountSchema {
         } catch (Exception e) {
             log.warn("初始化 cloud_credential 表失败: {}", e.getMessage());
         }
+
+        // 老版本没有 email_verified 列：已存在的账号保持「未验证」，登录不受影响，
+        // 找回密码时用验证码通过即可标记为已验证
+        try {
+            Integer count = jdbcTemplate.queryForObject("""
+                    SELECT COUNT(1) FROM information_schema.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'account'
+                      AND COLUMN_NAME = 'email_verified'
+                    """, Integer.class);
+            if (count == null || count == 0) {
+                jdbcTemplate.execute("""
+                        ALTER TABLE `account`
+                        ADD COLUMN `email_verified` TINYINT NOT NULL DEFAULT 0 COMMENT '邮箱是否已通过验证码验证'
+                        """);
+                log.info("已为 account 表补充 email_verified 列");
+            }
+        } catch (Exception e) {
+            log.warn("补充 account.email_verified 列失败: {}", e.getMessage());
+        }
     }
 }
