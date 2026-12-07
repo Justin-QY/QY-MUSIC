@@ -27,7 +27,7 @@
 
     </data>
 
-<androidx.constraintlayout.widget.ConstraintLayout android:layout_width="match_parent" android:layout_height="match_parent" android:paddingHorizontal="24dp" android:paddingTop="8dp" android:paddingBottom="8dp" android:background="?attr/colorSurface" android:keepScreenOn="true">
+<androidx.constraintlayout.widget.ConstraintLayout android:layout_width="match_parent" android:layout_height="match_parent" android:paddingHorizontal="24dp" android:paddingTop="8dp" android:paddingBottom="8dp" android:background="@android:color/transparent" android:keepScreenOn="true">
 
 <ImageView android:id="@+id/music_cover" corner="@{8}" img="@{m.showLargePic}" android:layout_width="0dp" android:layout_height="0dp" android:scaleType="centerCrop" android:layout_marginBottom="24dp" app:layout_constraintDimensionRatio="1:1" app:layout_constraintTop_toTopOf="parent" app:layout_constraintBottom_toTopOf="@id/music_name" app:layout_constraintStart_toStartOf="parent" app:layout_constraintEnd_toEndOf="parent" />
 

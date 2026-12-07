@@ -11,6 +11,38 @@ import com.qymusic.app.config.SPConfig
  * - 用 updatedAt 判断云端和本地谁更新，避免旧数据覆盖新登录。
  */
 object CredentialSync {
+  fun localCredentials(): List<CredentialDto> = listOf(
+    CredentialDto(platform="wy", cookie=SPConfig.neteaseCookie(), uid=SPConfig.neteaseUid().toString(), nickname=SPConfig.neteaseNickname(), avatar=SPConfig.neteaseAvatar()),
+    CredentialDto(platform="qq", cookie=SPConfig.qqCookie(), uid=SPConfig.qqUin(), nickname=SPConfig.qqNickname(), avatar=SPConfig.qqAvatar()),
+    CredentialDto(platform="kg", cookie=SPConfig.kugouCookie(), uid=SPConfig.kugouUid().toString(), nickname=SPConfig.kugouNickname(), avatar=SPConfig.kugouAvatar()),
+  ).filter { it.cookie.isNotBlank() }
+
+  suspend fun backupNow() {
+    val token = SPConfig.accountToken()
+    check(token.isNotBlank()) { "请先登录 QY 账号" }
+    for (dto in localCredentials()) {
+      check(token == SPConfig.accountToken()) { "账号已变更，请重试" }
+      val saved = AccountRepository.putCredential(dto.platform,dto.cookie,dto.uid,dto.nickname,dto.avatar,token)
+      if (token == SPConfig.accountToken()) SPConfig.setCredentialUpdatedAt(dto.platform,saved.updatedAt ?: 0)
+    }
+  }
+
+  /** 手动恢复的列表已由用户预览；操作过程中换账号就停止写入。 */
+  fun restoreNow(list: List<CredentialDto>, token: String) {
+    check(token.isNotBlank() && token == SPConfig.accountToken()) { "账号已变更，请重试" }
+    applying = true
+    try {
+      for (dto in list) {
+        if (dto.cookie.isBlank()) continue
+        when (dto.platform) {
+          "wy" -> SPConfig.saveNeteaseLogin(dto.cookie,dto.uid.toLongOrNull() ?: 0,dto.nickname,dto.avatar)
+          "qq" -> SPConfig.saveQqLogin(dto.cookie,dto.uid,dto.nickname,dto.avatar)
+          "kg" -> SPConfig.saveKugouLogin(dto.cookie,dto.uid.toLongOrNull() ?: 0,dto.nickname,dto.avatar)
+        }
+        SPConfig.setCredentialUpdatedAt(dto.platform,dto.updatedAt ?: 0)
+      }
+    } finally { applying = false }
+  }
 
   /** 正在把云端数据写回本地，期间不再触发上传，避免死循环 */
   @Volatile

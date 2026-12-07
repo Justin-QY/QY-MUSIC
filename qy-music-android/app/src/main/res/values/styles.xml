@@ -1,5 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- 全部二态设置共用圆点滑块，包含禁用态和 48dp 触摸区域。 -->
+    <style name="Widget.QYMusic.SettingsSwitch" parent="Widget.Material3.CompoundButton.MaterialSwitch">
+        <item name="android:thumb">@drawable/settings_switch_thumb</item>
+        <item name="track">@drawable/settings_switch_track</item>
+        <item name="thumbTint">@color/settings_switch_thumb</item>
+        <item name="trackTint">@color/settings_switch_track</item>
+        <item name="thumbIcon">@null</item>
+        <item name="trackDecoration">@null</item>
+        <item name="showText">false</item>
+        <item name="switchMinWidth">52dp</item>
+        <item name="android:minHeight">48dp</item>
+    </style>
+
     <style name="TransparentBottomSheetStyle" parent="Theme.Material3.DayNight.BottomSheetDialog">
         <item name="android:windowIsFloating">false</item>
         <item name="android:statusBarColor">@android:color/transparent</item>

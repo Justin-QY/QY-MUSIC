@@ -26,7 +26,11 @@ pub enum AudioCmd {
         stream: Option<Arc<DownloadState>>,
     },
     SetPaused(bool),
-    ApplySync { position: f64, playing: bool, command_version: i64 },
+    ApplySync {
+        position: f64,
+        playing: bool,
+        command_version: i64,
+    },
     Seek(f64),
     SetVolume(f32),
     Stop,
@@ -62,8 +66,18 @@ mod tests {
     fn resume_paused_track_and_ack_remote_controls() {
         let path = PathBuf::from(std::env::var("QYMUSIC_TEST_AUDIO").expect("测试音频路径"));
         let audio = spawn();
-        audio.tx.send(AudioCmd::Load { path, duration: 218.0, stream: None,
-            token: 7, position: 60.0, playing: false, command_version: 10 }).unwrap();
+        audio
+            .tx
+            .send(AudioCmd::Load {
+                path,
+                duration: 218.0,
+                stream: None,
+                token: 7,
+                position: 60.0,
+                playing: false,
+                command_version: 10,
+            })
+            .unwrap();
         let deadline = std::time::Instant::now() + Duration::from_secs(15);
         loop {
             let st = audio.status.lock().unwrap();
@@ -78,7 +92,14 @@ mod tests {
             drop(st);
             std::thread::sleep(Duration::from_millis(50));
         }
-        audio.tx.send(AudioCmd::ApplySync { position: 60.0, playing: true, command_version: 11 }).unwrap();
+        audio
+            .tx
+            .send(AudioCmd::ApplySync {
+                position: 60.0,
+                playing: true,
+                command_version: 11,
+            })
+            .unwrap();
         std::thread::sleep(Duration::from_secs(2));
         {
             let st = audio.status.lock().unwrap();
@@ -87,7 +108,14 @@ mod tests {
             assert!(st.playing);
             assert!(st.position > 61.0, "实际进度={}", st.position);
         }
-        audio.tx.send(AudioCmd::ApplySync { position: 90.0, playing: false, command_version: 12 }).unwrap();
+        audio
+            .tx
+            .send(AudioCmd::ApplySync {
+                position: 90.0,
+                playing: false,
+                command_version: 12,
+            })
+            .unwrap();
         std::thread::sleep(Duration::from_millis(300));
         let st = audio.status.lock().unwrap();
         assert_eq!(st.command_version, 12);
@@ -211,7 +239,8 @@ fn audio_loop(rx: Receiver<AudioCmd>, status: Arc<Mutex<AudioStatus>>) {
             Ok(v) => break v,
             Err(e) => {
                 if !notified {
-                    status.lock().unwrap().error = Some(format!("音频设备暂不可用：{e}，连接扬声器后将自动重试"));
+                    status.lock().unwrap().error =
+                        Some(format!("音频设备暂不可用：{e}，连接扬声器后将自动重试"));
                     notified = true;
                 }
                 std::thread::sleep(Duration::from_secs(2));
@@ -286,7 +315,11 @@ fn audio_loop(rx: Receiver<AudioCmd>, status: Arc<Mutex<AudioStatus>>) {
                         continue;
                     }
                 }
-                if playing { new_sink.play(); } else { new_sink.pause(); }
+                if playing {
+                    new_sink.play();
+                } else {
+                    new_sink.pause();
+                }
                 sink = Some(new_sink);
                 loaded = true;
                 let mut st = status.lock().unwrap();
@@ -309,7 +342,11 @@ fn audio_loop(rx: Receiver<AudioCmd>, status: Arc<Mutex<AudioStatus>>) {
                     st.playing = !paused && !s.empty();
                 }
             }
-            Ok(AudioCmd::ApplySync { position, playing, command_version }) => {
+            Ok(AudioCmd::ApplySync {
+                position,
+                playing,
+                command_version,
+            }) => {
                 if let Some(s) = sink.as_ref() {
                     let target = position.clamp(0.0, status.lock().unwrap().duration.max(0.0));
                     let current = status.lock().unwrap().position;
@@ -319,9 +356,17 @@ fn audio_loop(rx: Receiver<AudioCmd>, status: Arc<Mutex<AudioStatus>>) {
                             continue;
                         }
                     }
-                    if playing && !s.empty() { s.play(); } else { s.pause(); }
+                    if playing && !s.empty() {
+                        s.play();
+                    } else {
+                        s.pause();
+                    }
                     let mut st = status.lock().unwrap();
-                    st.position = if (current - target).abs() > 1.5 { target } else { current };
+                    st.position = if (current - target).abs() > 1.5 {
+                        target
+                    } else {
+                        current
+                    };
                     st.playing = playing && !s.empty();
                     st.command_version = command_version;
                     st.ended = false;

@@ -5,8 +5,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::de::DeserializeOwned;
 
 use crate::model::{
-    Account, AccountAuth, AccountInfo, ApiResp, CredentialDto, LxScript, LxStatus, Music, MusicRank,
-    Page, PlayInfo, PlayList, QrCreate, QrPoll, SyncQueue, SyncSnapshot,
+    Account, AccountAuth, AccountInfo, ApiResp, CredentialDto, LxScript, LxStatus, Music,
+    MusicRank, Page, PlayInfo, PlayList, QrCreate, QrPoll, SyncQueue, SyncSnapshot,
 };
 
 pub const BASE_API: &str = "https://api.qyder.com";
@@ -51,6 +51,7 @@ pub struct Api {
     catalog_source: String,
     /// QY 账号登录凭证。同步请求带上它，服务端用来核对「这个同步会话属于当前登录的账号」
     account_token: std::sync::Arc<std::sync::Mutex<String>>,
+    device_info: std::sync::Arc<std::sync::Mutex<(String, String)>>,
 }
 
 // 后台请求固定使用发起时的账号。切换账号不能改变正在发送的旧会话请求头。
@@ -60,6 +61,7 @@ impl Clone for Api {
             http: self.http.clone(),
             catalog_source: self.catalog_source.clone(),
             account_token: std::sync::Arc::new(std::sync::Mutex::new(self.account_token())),
+            device_info: self.device_info.clone(),
         }
     }
 }
@@ -79,6 +81,22 @@ impl Api {
             .unwrap_or_default()
     }
 
+    pub fn set_device_info(&self, id: &str, name: &str) {
+        if let Ok(mut info) = self.device_info.lock() {
+            *info = (id.trim().to_string(), name.trim().to_string());
+        }
+    }
+
+    fn apply_device_headers(&self, req: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+        if let Ok(info) = self.device_info.lock() {
+            req.header("X-Device-Id", &info.0)
+                .header("X-Device-Name", &info.1)
+                .header("X-Device-Platform", "windows")
+        } else {
+            req
+        }
+    }
+
     fn account_header(&self) -> Option<String> {
         let token = self.account_token();
         if token.is_empty() {
@@ -87,7 +105,6 @@ impl Api {
             Some(format!("Bearer {token}"))
         }
     }
-
 }
 
 fn now_ms() -> u128 {
@@ -116,6 +133,7 @@ impl Api {
             http,
             catalog_source: catalog_source.to_string(),
             account_token: std::sync::Arc::new(std::sync::Mutex::new(String::new())),
+            device_info: std::sync::Arc::new(std::sync::Mutex::new((String::new(), String::new()))),
         }
     }
 
@@ -130,10 +148,15 @@ impl Api {
 
     fn sign(&self, rb: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
         let timestamp = now_ms().to_string();
-        let sign = format!("{:x}", md5::compute(format!("{SALT}{timestamp}{CLIENT_VERSION}")));
-        rb.header("Sign", sign)
-            .header("Timestamp", timestamp)
-            .header("Version", CLIENT_VERSION)
+        let sign = format!(
+            "{:x}",
+            md5::compute(format!("{SALT}{timestamp}{CLIENT_VERSION}"))
+        );
+        self.apply_device_headers(
+            rb.header("Sign", sign)
+                .header("Timestamp", timestamp)
+                .header("Version", CLIENT_VERSION),
+        )
     }
 
     async fn get<T: DeserializeOwned>(
@@ -238,8 +261,11 @@ impl Api {
     // ------------------------------------------------------------------ 曲库
 
     pub async fn recommend_playlists(&self) -> Result<Page<PlayList>, String> {
-        self.get(&self.catalog("/playlist/recommend"), params(&[("id", "rcm")]))
-            .await
+        self.get(
+            &self.catalog("/playlist/recommend"),
+            params(&[("id", "rcm")]),
+        )
+        .await
     }
 
     pub async fn index_ranks(&self) -> Result<Vec<MusicRank>, String> {
@@ -550,25 +576,16 @@ impl Api {
     pub async fn qr_poll(&self, platform: &str, session: &str) -> Result<QrPoll, String> {
         match platform {
             "qq" => {
-                self.get(
-                    "/login/qr/qq/poll",
-                    params(&[("qrsig", session)]),
-                )
-                .await
+                self.get("/login/qr/qq/poll", params(&[("qrsig", session)]))
+                    .await
             }
             "kg" => {
-                self.get(
-                    "/login/qr/kugou/poll",
-                    params(&[("key", session)]),
-                )
-                .await
+                self.get("/login/qr/kugou/poll", params(&[("key", session)]))
+                    .await
             }
             _ => {
-                self.get(
-                    "/login/qr/netease/poll",
-                    params(&[("key", session)]),
-                )
-                .await
+                self.get("/login/qr/netease/poll", params(&[("key", session)]))
+                    .await
             }
         }
     }
@@ -740,10 +757,7 @@ impl Api {
 
     /// 收藏状态判断只用 (source, id)，这里提供集合方便列表渲染
     pub fn favorite_keys(songs: &[Music]) -> HashSet<(String, i64)> {
-        songs
-            .iter()
-            .map(|m| (m.source.clone(), m.id))
-            .collect()
+        songs.iter().map(|m| (m.source.clone(), m.id)).collect()
     }
 }
 
@@ -805,10 +819,7 @@ impl Api {
         if let Some(account) = self.account_header() {
             builder = builder.header("Authorization", account);
         }
-        let resp = builder
-            .send()
-            .await
-            .map_err(|e| format!("网络错误：{e}"))?;
+        let resp = builder.send().await.map_err(|e| format!("网络错误：{e}"))?;
         let status = resp.status();
         let text = resp
             .text()
@@ -968,10 +979,12 @@ impl Api {
 impl Api {
     async fn get_jwt<T: DeserializeOwned>(&self, path: &str, token: &str) -> Result<T, String> {
         let url = format!("{BASE_API}{path}");
-        let resp = self
+        let req = self
             .http
             .get(&url)
-            .header("Authorization", format!("Bearer {token}"))
+            .header("Authorization", format!("Bearer {token}"));
+        let resp = self
+            .apply_device_headers(req)
             .send()
             .await
             .map_err(|e| format!("网络错误：{e}"))?;
@@ -980,6 +993,9 @@ impl Api {
             .text()
             .await
             .map_err(|e| format!("读取响应失败：{e}"))?;
+        if status == reqwest::StatusCode::UNAUTHORIZED {
+            return Err("QY账号会话已失效，请重新登录".to_string());
+        }
         if !status.is_success() {
             return Err(format!(
                 "服务器返回 {status}：{}",
@@ -1004,10 +1020,12 @@ impl Api {
         token: &str,
     ) -> Result<T, String> {
         let url = format!("{BASE_API}{path}");
-        let resp = self
+        let req = self
             .http
             .post(&url)
-            .header("Authorization", format!("Bearer {token}"))
+            .header("Authorization", format!("Bearer {token}"));
+        let resp = self
+            .apply_device_headers(req)
             .json(&body)
             .send()
             .await
@@ -1017,6 +1035,9 @@ impl Api {
             .text()
             .await
             .map_err(|e| format!("读取响应失败：{e}"))?;
+        if status == reqwest::StatusCode::UNAUTHORIZED {
+            return Err("QY账号会话已失效，请重新登录".to_string());
+        }
         if !status.is_success() {
             return Err(format!(
                 "服务器返回 {status}：{}",
@@ -1103,6 +1124,11 @@ impl Api {
             token,
         )
         .await
+    }
+
+    pub async fn account_logout(&self, token: &str) -> Result<String, String> {
+        self.post_jwt("/account/logout", serde_json::json!({}), token)
+            .await
     }
 
     pub async fn account_credentials(&self, token: &str) -> Result<Vec<CredentialDto>, String> {

@@ -135,14 +135,13 @@ class QYMusicApplication : Application() {
       readTimeout(30, TimeUnit.SECONDS)
       // 写入超时时间
       writeTimeout(30, TimeUnit.SECONDS)
-      setDebug(BuildConfig.DEBUG)
+      setDebug(false) // 账号、Cookie 与备份请求不能进入通用 HTTP 调试日志。
       // 默认不开启缓存
       cache(Cache(cacheDir, 1024 * 1024 * 128))
       // setConverter(GsonConverter())
       // 设置响应转换器，自动进行序列化和反序列化
       setConverter(SerializationConverter())
       // 添加日志拦截器
-      addInterceptor(LogRecordInterceptor(BuildConfig.DEBUG))
       // addInterceptor(RefreshTokenInterceptor())
       // 设置请求拦截器
       setRequestInterceptor(
@@ -152,6 +151,9 @@ class QYMusicApplication : Application() {
             request.addHeader("Version", versionCode.toString())
             // 平台信息
             request.addHeader("Platform", "android")
+            request.addHeader("X-Device-Id", com.qymusic.app.sync.SyncRepository.deviceId)
+            request.addHeader("X-Device-Name", "Android " + android.os.Build.MODEL.replace(Regex("[^\\x20-\\x7E]"), ""))
+            request.addHeader("X-Device-Platform", "android")
 
             // 安全请求头
             val timestamp = System.currentTimeMillis().toString()

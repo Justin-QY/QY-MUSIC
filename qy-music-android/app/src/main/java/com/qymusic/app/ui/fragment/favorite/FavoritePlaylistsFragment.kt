@@ -41,7 +41,7 @@ class FavoritePlaylistsFragment :
       }
 
       R.id.item_playlist.onLongClick {
-        showActions(getModel<PlayListModel>())
+        showActions(itemView, getModel<PlayListModel>())
       }
     }
   }
@@ -72,17 +72,10 @@ class FavoritePlaylistsFragment :
     }
   }
 
-  private fun showActions(model: PlayListModel) {
-    MaterialAlertDialogBuilder(requireContext())
-      .setTitle(model.name.ifBlank { "歌单" })
-      .setItems(arrayOf("取消收藏", "加入播放列表")) { _, which ->
-        when (which) {
-          0 -> removeFavorite(model)
-          1 -> addToQueue(model)
-        }
-      }
-      .setNegativeButton("取消", null)
-      .show()
+  private fun showActions(anchor: android.view.View, model: PlayListModel) {
+    com.qymusic.app.widget.GlassDropdown.show(anchor, listOf("加入播放列表", "取消收藏")) { which ->
+      if (which == 0) addToQueue(model) else removeFavorite(model)
+    }
   }
 
   private fun removeFavorite(model: PlayListModel) {

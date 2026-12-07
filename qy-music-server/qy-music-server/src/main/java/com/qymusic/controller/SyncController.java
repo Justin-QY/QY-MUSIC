@@ -42,11 +42,14 @@ public class SyncController {
 
     @Resource
     private JwtProperties jwtProperties;
+    @Resource private com.qymusic.account.AccountSessionService accountSessions;
 
     @PostMapping("/attach")
     @RequireLogin
     @Operation(summary = "账号登录后接入同步会话")
-    public Result<SyncSnapshot> attach(@RequestBody SyncRequest request) {
+    public Result<SyncSnapshot> attach(@RequestBody SyncRequest request, @RequestHeader("Authorization") String authorization) {
+        accountSessions.identify(com.qymusic.context.BaseContext.getCurrentId(), authorization,
+                request.getDeviceId(), request.getDeviceName(), request.getPlatform());
         return call(() -> syncService.attach(com.qymusic.context.BaseContext.getCurrentId(), request));
     }
 
@@ -172,7 +175,9 @@ public class SyncController {
             if (userId == null) {
                 throw new IllegalArgumentException("登录令牌已失效，请重新登录账号");
             }
-            return Long.valueOf(userId.toString());
+            Long account = Long.valueOf(userId.toString());
+            accountSessions.authorize(account, token, claims);
+            return account;
         } catch (IllegalArgumentException e) {
             throw e;
         } catch (Exception e) {

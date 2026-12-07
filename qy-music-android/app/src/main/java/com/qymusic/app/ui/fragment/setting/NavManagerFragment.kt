@@ -68,17 +68,12 @@ class NavManagerFragment :
     val checked = modules.indexOfFirst { it.key == NavModules.startPage().key }
       .coerceAtLeast(0)
 
-    MaterialAlertDialogBuilder(requireContext())
-      .setTitle("默认启动页")
-      .setSingleChoiceItems(labels, checked) { dialog, which ->
-        val module = modules.getOrNull(which) ?: return@setSingleChoiceItems
-        SPConfig.setStartPageKey(module.key)
-        dialog.dismiss()
-        syncStartPage()
-        toast("下次启动将直接打开${module.title}")
-      }
-      .setNegativeButton("取消", null)
-      .show()
+    com.qymusic.app.widget.GlassDropdown.show(binding.itemStartPage, labels.toList(), checked) { which ->
+      val module = modules.getOrNull(which) ?: return@show
+      SPConfig.setStartPageKey(module.key)
+      syncStartPage()
+      toast("下次启动将直接打开${module.title}")
+    }
   }
 
   // ------------------------------------------------------------------ 导航模块

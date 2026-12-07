@@ -51,12 +51,12 @@
             android:textColor="?attr/colorOnSurfaceVariant"
             android:textSize="12sp" />
 
-        <com.google.android.material.button.MaterialButtonToggleGroup
+        <com.qymusic.app.widget.GlassSegmentGroup
             android:id="@+id/toggle_account_mode"
             android:layout_width="match_parent"
             android:layout_height="48dp"
             android:layout_marginTop="16dp"
-            android:background="@drawable/bg_login_segment_container"
+            android:background="@drawable/bg_segment_container"
             android:padding="4dp"
             app:checkedButton="@id/btn_mode_login"
             app:selectionRequired="true"
@@ -110,7 +110,7 @@
                 app:cornerRadius="14dp"
                 app:strokeWidth="0dp" />
 
-        </com.google.android.material.button.MaterialButtonToggleGroup>
+        </com.qymusic.app.widget.GlassSegmentGroup>
 
         <com.google.android.material.textfield.TextInputLayout
             android:id="@+id/til_email"

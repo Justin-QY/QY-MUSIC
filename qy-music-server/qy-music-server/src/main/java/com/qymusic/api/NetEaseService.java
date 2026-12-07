@@ -177,6 +177,13 @@ public interface NetEaseService {
     @Headers({REFERER_HEADER, UA_HEADER})
     JsonNode recommendSongs(@Header("Cookie") String cookie);
 
+    /** 移动端首页分区。Cookie 必须来自本次请求，不使用共享账号或匿名缓存。 */
+    @GET("homepage/block/page")
+    @Headers({REFERER_HEADER, UA_HEADER, "Cache-Control: no-cache"})
+    JsonNode homepage(@Header("Cookie") String cookie,
+                      @Query("refresh") boolean refresh,
+                      @Query("_t") long timestamp);
+
     /**
      * 账号每日推荐歌单（需要登录 Cookie）
      */
@@ -186,7 +193,7 @@ public interface NetEaseService {
                                 @Query("csrf_token") String csrf);
 
     /**
-     * 公开推荐歌单（不需要登录，账号每日推荐失败时兜底）
+     * 公开推荐歌单（仅用于发现页，不能作为账号推荐的兜底）
      */
     @GET("personalized/playlist")
     @Headers({REFERER_HEADER, UA_HEADER})
@@ -217,4 +224,24 @@ public interface NetEaseService {
     JsonNode likedIds(@Header("Cookie") String cookie,
                       @Field("csrf_token") String csrf,
                       @Field("userid") long uid);
+
+    /** 当前账号收藏的专辑（需要登录 Cookie 与 csrf_token） */
+    @FormUrlEncoded
+    @POST("album/sublist")
+    @Headers({REFERER_HEADER, UA_HEADER})
+    JsonNode albumSublist(@Header("Cookie") String cookie,
+                          @Field("csrf_token") String csrf,
+                          @Field("limit") int limit,
+                          @Field("offset") int offset,
+                          @Field("total") boolean total);
+
+    /** 当前账号已购买的数字专辑 */
+    @FormUrlEncoded
+    @POST("digitalAlbum/purchased")
+    @Headers({REFERER_HEADER, UA_HEADER})
+    JsonNode albumPurchased(@Header("Cookie") String cookie,
+                            @Field("csrf_token") String csrf,
+                            @Field("limit") int limit,
+                            @Field("offset") int offset,
+                            @Field("total") boolean total);
 }

@@ -323,18 +323,14 @@ class SourceFragment : BaseMusicAppbarFragment<FragmentSourceBinding>(R.layout.f
     // ------------------------------------------------------------------ 本地脚本（仅本机）
 
     private fun showImportChooser() {
-        MaterialAlertDialogBuilder(requireContext())
-            .setTitle("导入本地脚本")
-            .setItems(arrayOf("从文件选择", "粘贴脚本文本")) { _, which ->
-                if (which == 0) {
-                    runCatching { pickScriptFile.launch(arrayOf("*/*")) }
-                        .onFailure { toast("无法打开文件选择器") }
-                } else {
-                    showPasteDialog()
-                }
+        com.qymusic.app.widget.GlassDropdown.show(binding.btnImportLocal, listOf("从文件选择", "粘贴脚本文本")) { which ->
+            if (which == 0) {
+                runCatching { pickScriptFile.launch(arrayOf("*/*")) }
+                    .onFailure { toast("无法打开文件选择器") }
+            } else {
+                showPasteDialog()
             }
-            .setNegativeButton("取消", null)
-            .show()
+        }
     }
 
     private fun importFromUri(uri: Uri) {

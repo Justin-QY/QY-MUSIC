@@ -1,104 +1,190 @@
 package com.qymusic.app.ui.fragment.setting
 
 import android.graphics.Color
+import android.text.InputType
+import android.widget.EditText
+import android.widget.LinearLayout
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.isVisible
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
+import com.drake.engine.utils.dp
 import com.drake.tooltip.toast
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.qymusic.app.R
+import com.qymusic.app.account.*
 import com.qymusic.app.base.BaseMusicAppbarFragment
 import com.qymusic.app.config.SPConfig
 import com.qymusic.app.databinding.FragmentDeviceSyncBinding
-import com.qymusic.app.sync.SyncRepository
-import com.qymusic.app.sync.SyncUi
 import com.qymusic.app.ui.dialog.AccountSheet
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class DeviceSyncFragment : BaseMusicAppbarFragment<FragmentDeviceSyncBinding>(R.layout.fragment_device_sync) {
-  private var changingOutput = false
+  private var exportBytes: ByteArray? = null
+  private var busy = false
+  private val exportFile = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+    val bytes = exportBytes
+    exportBytes = null
+    if (uri != null && bytes != null) runTask {
+      withContext(Dispatchers.IO) { requireContext().contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("文件无法写入") }
+      "本地备份已导出"
+    }
+  }
+  private val importFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    if (uri != null) passwordDialog("输入备份密码", false) { password ->
+      runTask {
+        val payload = withContext(Dispatchers.IO) {
+          val bytes = requireContext().contentResolver.openInputStream(uri)?.use { it.readBytesLimited(BackupRepository.MAX_BYTES) } ?: error("文件无法读取")
+          try { BackupRepository.decrypt(bytes,password.toCharArray()) } finally { bytes.fill(0) }
+        }
+        confirmRestore(payload)
+        "已读取备份，确认后恢复"
+      }
+    }
+  }
 
   override fun initView() {
     baseContentBinding.root.setBackgroundResource(R.drawable.bg_settings_glass)
     baseContentBinding.appbar.setBackgroundColor(Color.TRANSPARENT)
     baseContentBinding.toolbar.setBackgroundColor(Color.TRANSPARENT)
-    binding.itemAccount.setOnClickListener { AccountSheet.show(this) }
-    binding.itemLogout.setOnClickListener { confirmLogout() }
-    binding.btnReconnect.setOnClickListener {
-      viewLifecycleOwner.lifecycleScope.launch { SyncRepository.reconnect(requireContext().applicationContext) }
+    binding.itemAccount.setOnClickListener { if (SPConfig.isAccountLoggedIn()) showAccountMenu() else AccountSheet.show(this) }
+    binding.btnPassword.setOnClickListener { changePassword() }
+    binding.itemLogout.setOnClickListener { confirm("退出当前账号", "将断开本机同步并清除本机平台登录状态。云端备份会保留。") { runTask { AccountRepository.logout(); render(); "已退出当前账号" } } }
+    binding.btnExport.setOnClickListener { passwordDialog("设置备份密码", true) { password -> runTask {
+      val payload = BackupRepository.snapshot(requireContext())
+      exportBytes = withContext(Dispatchers.IO) { BackupRepository.encrypt(payload,password.toCharArray()) }
+      exportFile.launch("QY-MUSIC-${java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.CHINA).format(java.util.Date())}.qybackup")
+      "请选择备份文件保存位置，请妥善保存备份密码"
+    } } }
+    binding.btnImport.setOnClickListener { importFile.launch(arrayOf("*/*")) }
+    binding.btnCloudUpload.setOnClickListener { requireLogin { runTask {
+      val token = SPConfig.accountToken()
+      val payload = BackupRepository.snapshot(requireContext())
+      val existing = BackupRepository.info()
+      confirm("备份到服务器", "${payload.scripts.size} 个脚本，自定义密钥${if (payload.thirdPartyKey.isBlank()) "未设置" else "已设置"}。将替换当前账号的云端备份。") {
+        runTask { sameAccount(token); BackupRepository.upload(payload,existing.version); "云端备份完成" }
+      }
+      "请确认备份内容"
+    } } }
+    binding.btnCloudRestore.setOnClickListener { requireLogin { runTask {
+      val token = SPConfig.accountToken()
+      val snapshot = BackupRepository.download()
+      sameAccount(token)
+      val payload = snapshot.payload ?: error("云端还没有脚本备份")
+      confirmRestore(payload, token)
+      "云端备份读取完成"
+    } } }
+    binding.btnCloudDelete.setOnClickListener { requireLogin { confirm("删除云端备份", "仅删除当前账号的脚本和自定义密钥备份，本机配置与平台登录状态保留。") { runTask { BackupRepository.delete(); "云端备份已删除" } } } }
+    binding.btnCookieUpload.setOnClickListener { requireLogin {
+      val token = SPConfig.accountToken()
+      val list = CredentialSync.localCredentials()
+      if (list.isEmpty()) { toast("本机还没有已登录的平台"); return@requireLogin }
+      confirm("备份平台登录状态", list.joinToString("\n") { "${SPConfig.platformLabel(it.platform)} · ${it.nickname}" } + "\n将更新这些平台的云端登录状态。") {
+        runTask { sameAccount(token); CredentialSync.backupNow(); "平台登录状态备份完成" }
+      }
+    } }
+    binding.btnCookieRestore.setOnClickListener { requireLogin { runTask {
+      val token = SPConfig.accountToken()
+      val list = AccountRepository.credentials().filter { it.cookie.isNotBlank() }
+      sameAccount(token)
+      check(list.isNotEmpty()) { "云端没有平台登录状态" }
+      confirm("恢复平台登录状态", list.joinToString("\n") { "${SPConfig.platformLabel(it.platform)} · ${it.nickname}" } + "\n将替换这些平台的本机登录状态；失效时需重新登录。") {
+        runTask { sameAccount(token); CredentialSync.restoreNow(list,token); "已同步到本机，请在云端页检查登录状态" }
+      }
+      "已读取云端平台列表"
+    } } }
+    binding.btnDevices.setOnClickListener { showDevices() }
+    render()
+  }
+  override fun initData() = Unit
+  override fun onResume() { super.onResume(); render() }
+  override fun onDestroyView() { exportBytes?.fill(0); exportBytes=null; super.onDestroyView() }
+  private fun render() {
+    if (view == null) return
+    val loggedIn = SPConfig.isAccountLoggedIn()
+    binding.tvAccountTitle.text = if (loggedIn) SPConfig.accountEmail() else "尚未登录 QY 账号"
+    binding.itemAccount.text = if (loggedIn) "管理账号" else "登录 / 注册"
+    binding.btnPassword.isVisible = loggedIn
+    binding.itemLogout.isVisible = loggedIn
+  }
+  private fun requireLogin(action: () -> Unit) { if (SPConfig.isAccountLoggedIn()) action() else AccountSheet.show(this) }
+  private fun sameAccount(token: String) { check(token.isNotBlank() && token == SPConfig.accountToken()) { "账号已变更，请重试" } }
+  private fun confirm(title: String, message: String, action: () -> Unit) {
+    MaterialAlertDialogBuilder(requireContext()).setTitle(title).setMessage(message).setNegativeButton("取消",null).setPositiveButton("确认") { _,_ -> action() }.show()
+  }
+  private fun confirmRestore(payload: BackupPayload, token: String? = null) {
+    confirm("恢复备份", "备份含 ${payload.scripts.size} 个脚本，自定义密钥${if (payload.thirdPartyKey.isBlank()) "未设置" else "已设置"}。将替换本机脚本与自定义密钥，建议先导出当前配置。") {
+      runTask { token?.let { sameAccount(it) }; BackupRepository.restore(requireContext(),payload); "备份已恢复到本机" }
     }
+  }
+  private fun runTask(action: suspend () -> String) {
+    if (busy) { toast("上一项操作尚未结束"); return }
+    busy = true
+    binding.tvBackupStatus.text = "正在处理…"
     viewLifecycleOwner.lifecycleScope.launch {
-      viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-        launch { SyncRepository.snapshot.collect { render() } }
-        launch { SyncRepository.connection.collect { render() } }
-        launch {
-          while (isActive) {
-            SyncRepository.ensureAttached(requireContext().applicationContext)
-            SyncRepository.poll()
-            render()
-            delay(5000)
-          }
-        }
+      try { binding.tvBackupStatus.text = action() }
+      catch (e: CancellationException) { throw e }
+      catch (e: Exception) { binding.tvBackupStatus.text = e.message ?: "操作失败，请稍后重试" }
+      finally { busy=false; render() }
+    }
+  }
+  private fun passwordInput(hint: String) = EditText(requireContext()).apply {
+    this.hint=hint; inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD; setSingleLine()
+  }
+  private fun passwordDialog(title: String, repeat: Boolean, submit: (String) -> Unit) {
+    val fields = LinearLayout(requireContext()).apply { orientation=LinearLayout.VERTICAL; setPadding(24.dp,8.dp,24.dp,0) }
+    val first=passwordInput("备份密码（8–128 位）"); fields.addView(first)
+    val second=passwordInput("再次输入备份密码"); if(repeat) fields.addView(second)
+    val dialog=MaterialAlertDialogBuilder(requireContext()).setTitle(title).setView(fields).setNegativeButton("取消",null).setPositiveButton("继续",null).create()
+    dialog.setOnShowListener { dialog.getButton(-1).setOnClickListener {
+      val password=first.text.toString()
+      if(password.length !in 8..128) { first.error="密码需为 8–128 位"; return@setOnClickListener }
+      if(repeat && password!=second.text.toString()) { second.error="两次密码不一致"; return@setOnClickListener }
+      first.text.clear(); second.text.clear(); dialog.dismiss(); submit(password)
+    } }; dialog.show()
+  }
+  private fun showAccountMenu() {
+    com.qymusic.app.widget.GlassDropdown.show(binding.itemAccount, listOf("修改密码","注销账号")) { which ->
+      if(which==0) changePassword() else {
+        val input=passwordInput("当前 QY 账号密码")
+        MaterialAlertDialogBuilder(requireContext()).setTitle("注销账号").setMessage("将删除账号、所有登录会话、云端脚本备份和平台登录凭据。此操作不可恢复。").setView(input).setNegativeButton("取消",null).setPositiveButton("注销") { _,_ ->
+          val password=input.text.toString(); input.text.clear(); runTask { AccountRepository.deleteAccount(password); "账号已注销" }
+        }.show()
       }
     }
   }
-
-  override fun initData() = render()
-
-  private fun render() {
-    if (!isAdded || view == null) return
-    val loggedIn = SPConfig.isAccountLoggedIn()
-    val connection = SyncRepository.connection.value
-    val snapshot = SyncRepository.snapshot.value
-    binding.tvAccountTitle.text = if (loggedIn) SPConfig.accountEmail() else "登录 / 注册"
-    binding.tvAccountSubtitle.text = if (loggedIn) "QY 账号 · 点击管理账号" else "登录后自动发现你的其他设备"
-    binding.connectedContent.isVisible = loggedIn
-    binding.btnReconnect.isEnabled = !connection.connecting
-    binding.tvConnectionTitle.text = when {
-      connection.connecting -> "正在连接"
-      connection.error != null -> "连接需要恢复"
-      snapshot != null -> "设备已连接"
-      else -> "等待连接"
-    }
-    val devices = snapshot?.devices.orEmpty().filter { it.id == SyncRepository.deviceId ||
-      (snapshot!!.serverTime - it.lastSeen).coerceAtLeast(0) < 45_000L }
-      .sortedWith(compareByDescending<com.qymusic.app.sync.SyncDevice> { it.active }.thenBy { it.name })
-    binding.tvConnectionDetail.text = connection.error ?: when {
-      snapshot == null -> "正在查找同一账号下的设备"
-      devices.size < 2 -> "本机已就绪。打开电脑端并登录相同账号，即可相互控制。"
-      else -> "${devices.size} 台设备在线 · 当前由${SyncRepository.activeDeviceName() ?: "所选设备"}出声"
-    }
-    binding.deviceList.removeAllViews()
-    binding.tvDevicesEmpty.isVisible = devices.isEmpty()
-    devices.forEachIndexed { index, device ->
-      if (index > 0) binding.deviceList.addView(SyncUi.divider(binding.deviceList))
-      binding.deviceList.addView(SyncUi.bindDeviceRow(binding.deviceList, device) {
-        if (!device.active && !changingOutput) {
-          changingOutput = true
-          viewLifecycleOwner.lifecycleScope.launch {
-            try {
-              if (SyncRepository.selectOutput(device.id) == null) toast("切换失败，请检查设备连接")
-            } finally { changingOutput = false; render() }
-          }
-        }
-      })
+  private fun changePassword() {
+    requireLogin {
+      val fields=LinearLayout(requireContext()).apply { orientation=LinearLayout.VERTICAL; setPadding(24.dp,8.dp,24.dp,0) }
+      val old=passwordInput("原密码"); val next=passwordInput("新密码（6–64 位）"); val repeat=passwordInput("确认新密码")
+      listOf(old,next,repeat).forEach { fields.addView(it) }
+      val dialog=MaterialAlertDialogBuilder(requireContext()).setTitle("修改密码").setMessage("修改后所有登录设备都会退出，需要用新密码重新登录。").setView(fields).setNegativeButton("取消",null).setPositiveButton("修改",null).create()
+      dialog.setOnShowListener { dialog.getButton(-1).setOnClickListener {
+        val a=old.text.toString(); val b=next.text.toString()
+        if(b.length !in 6..64 || b!=repeat.text.toString()) { repeat.error="请检查新密码长度及两次输入"; return@setOnClickListener }
+        dialog.dismiss(); runTask { AccountRepository.changePassword(a,b); "密码已修改，请重新登录" }
+      } }; dialog.show()
     }
   }
-
-  private fun confirmLogout() {
-    MaterialAlertDialogBuilder(requireContext())
-      .setTitle("退出 QY 账号？")
-      .setMessage("这台设备将断开同步，其他设备仍可继续播放。")
-      .setNegativeButton("取消", null)
-      .setPositiveButton("退出") { _, _ ->
-        viewLifecycleOwner.lifecycleScope.launch {
-          SyncRepository.leave(logout = true)
-          render()
-          toast("已退出登录")
-        }
-      }.show()
+  private fun showDevices() { requireLogin { runTask {
+    val token=SPConfig.accountToken(); val devices=BackupRepository.devices(); sameAccount(token)
+    if(devices.isEmpty()) error("暂无登录设备")
+    val labels=devices.map { "${it.name.ifBlank { "未命名设备" }}${if(it.current) " · 本机" else ""}\n${it.platform} · ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it.lastSeen))}" }.toTypedArray()
+    com.qymusic.app.widget.GlassDropdown.show(binding.btnDevices, labels.toList()) { index ->
+      val device=devices[index]
+      confirm("退出这台设备", "${device.name.ifBlank { "未命名设备" }} 将失去账号访问权限及播放控制权限。") { runTask {
+        sameAccount(token); BackupRepository.revoke(device.id)
+        if(device.current) AccountRepository.logoutLocal()
+        "已退出所选设备"
+      } }
+    }
+    "${devices.size} 个登录会话"
+  } } }
+  private fun java.io.InputStream.readBytesLimited(limit: Int): ByteArray {
+    val out=java.io.ByteArrayOutputStream(); val buffer=ByteArray(8192)
+    while(true) { val size=read(buffer); if(size<0)break; require(out.size()+size<=limit) { "备份文件过大" }; out.write(buffer,0,size) }
+    return out.toByteArray()
   }
 }

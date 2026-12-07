@@ -1,7 +1,6 @@
 package com.qymusic.app.ui.fragment.setting
 
 import android.view.ViewGroup
-import androidx.core.view.isVisible
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.drake.tooltip.toast
@@ -15,7 +14,7 @@ import com.qymusic.app.ui.widget.DragSortSupport
 /**
  * 曲库搜索设置（设置 → 界面设置 → 曲库搜索）。
  *
- * - 跨平台音乐聚合：默认关闭，只请求明确勾选的平台；
+ * - 跨平台音乐聚合：默认关闭，只请求明确开启的平台；
  * - 平台列表：点击切换是否参与聚合搜索，长按拖动调整结果顺序，至少保留一个平台；
  * - 关闭当前首页曲库对应的平台时，首页曲库自动切到剩余平台，避免两处配置不一致。
  */
@@ -80,6 +79,7 @@ class SearchSourceFragment :
     if (platform in enabled) {
       if (!SPConfig.setSearchPlatformEnabled(platform, false)) {
         toast("至少保留一个搜索平台")
+        renderPlatforms()
         return
       }
       // 关掉的正好是首页曲库时同步切换，避免两处设置不一致
@@ -141,9 +141,14 @@ class SearchSourceFragment :
       val on = item.key in enabledKeys
       with(holder.itemBinding) {
         tvPlatformName.text = item.name
-        tvPlatformEnabled.isVisible = on
         tvPlatformState.text = if (on) "参与聚合搜索" else "未参与请求"
-        root.setOnClickListener { togglePlatform(item.key) }
+        switchPlatform.setOnCheckedChangeListener(null)
+        switchPlatform.isChecked = on
+        switchPlatform.contentDescription = "${item.name}参与搜索"
+        switchPlatform.setOnCheckedChangeListener { _, checked ->
+          if (checked != on) togglePlatform(item.key)
+        }
+        root.setOnClickListener { switchPlatform.performClick() }
       }
     }
   }

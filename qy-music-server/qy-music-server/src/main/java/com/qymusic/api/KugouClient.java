@@ -140,6 +140,21 @@ public class KugouClient {
     }
 
     public JsonNode searchSpecial(String keyword, int page, int size) {
+        return searchSpecialInternal(keyword, page, size);
+    }
+
+    public JsonNode albumInfo(long albumId) {
+        return getJson(MOBILE_CDN + "/album/info?format=json&albumid=" + albumId, UA_MOBILE, null, null);
+    }
+
+    /** 缺少 area_code / version 时公开接口返回空列表。 */
+    public JsonNode albumSongs(long albumId, int page, int size) {
+        return getJson(MOBILE_CDN + "/album/song?albumid=" + albumId + "&page=" + Math.max(1, page)
+                + "&pagesize=" + Math.min(100, Math.max(1, size)) + "&plat=2&version=8990&area_code=1",
+                UA_MOBILE, null, null);
+    }
+
+    private JsonNode searchSpecialInternal(String keyword, int page, int size) {
         String url = MOBILE_CDN + "/search/special?keyword=" + encode(keyword == null ? "" : keyword)
                 + "&format=json&page=" + Math.max(1, page)
                 + "&pagesize=" + Math.min(100, Math.max(1, size))

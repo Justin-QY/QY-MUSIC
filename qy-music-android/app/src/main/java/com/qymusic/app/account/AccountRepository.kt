@@ -51,6 +51,12 @@ object AccountRepository {
       "$PATH/password",
       listOf("oldPassword" to oldPassword, "newPassword" to newPassword),
     )
+    logoutLocal()
+  }
+
+  suspend fun logout() {
+    post<String>("$PATH/logout", emptyList())
+    logoutLocal()
   }
 
   suspend fun deleteAccount(password: String) {

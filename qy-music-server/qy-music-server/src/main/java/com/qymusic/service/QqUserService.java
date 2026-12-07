@@ -137,7 +137,9 @@ public class QqUserService {
             return Result.error("请先登录 QQ 音乐");
         }
         int max = Math.max(1, Math.min(50, limit));
-        JsonNode data = qqMusicClient.recommendFeed(cookie, 0, max);
+        if (qqMusicClient.loginUser(cookie) == null) return Result.error("QQ 登录验证失败，请检查登录状态后重试");
+        JsonNode data = qqMusicClient.guessRecommend(cookie);
+        if (data == null) return Result.error("个人推荐暂不可用，请稍后重试");
         List<Music> list = new ArrayList<>();
         collectRecommendedSongs(data, list, new LinkedHashSet<>(), max);
         return Result.success(list);
@@ -151,7 +153,9 @@ public class QqUserService {
             return Result.error("请先登录 QQ 音乐");
         }
         int max = Math.max(1, Math.min(30, limit));
+        if (qqMusicClient.loginUser(cookie) == null) return Result.error("QQ 登录验证失败，请检查登录状态后重试");
         JsonNode data = qqMusicClient.recommendPlaylists(cookie, max);
+        if (data == null) return Result.error("个人推荐暂不可用，请稍后重试");
         List<PlayList> list = new ArrayList<>();
         JsonNode nodeList = data == null ? null : data.path("List");
         if (nodeList != null && nodeList.isArray()) {
@@ -166,7 +170,7 @@ public class QqUserService {
                 playlist.setId(tid);
                 playlist.setName(title);
                 JsonNode cover = basic.path("cover");
-                String pic = firstNonBlank(cover.path("medium_url").asText(""),
+                String pic = firstNonBlank(cover.path("default_url").asText(""), cover.path("medium_url").asText(""),
                         cover.path("small_url").asText(""), cover.path("big_url").asText(""));
                 playlist.setImg(pic);
                 playlist.setImg700(pic);
@@ -186,7 +190,7 @@ public class QqUserService {
     /**
      * 在推荐信息流里递归找歌曲卡片：歌单卡片没有 mid/singer，会被跳过。
      */
-    private void collectRecommendedSongs(JsonNode node, List<Music> out,
+    void collectRecommendedSongs(JsonNode node, List<Music> out,
                                          java.util.Set<String> seen, int limit) {
         if (node == null || node.isMissingNode() || node.isNull() || out.size() >= limit) {
             return;

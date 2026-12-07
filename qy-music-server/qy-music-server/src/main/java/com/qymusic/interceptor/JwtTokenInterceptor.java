@@ -24,6 +24,7 @@ public class JwtTokenInterceptor implements HandlerInterceptor {
 
     @Resource
     private JwtProperties jwtProperties;
+    @Resource private com.qymusic.account.AccountSessionService sessions;
 
     /**
      * 校验jwt
@@ -54,6 +55,8 @@ public class JwtTokenInterceptor implements HandlerInterceptor {
         try {
             Claims claims = JwtUtil.parseJWT(jwtProperties.getUserSecretKey(), token);
             Long userId = Long.valueOf(claims.get(JwtClaimsConstant.USER_ID).toString());
+            sessions.authorize(userId, token, claims);
+            sessions.identify(userId, token, request.getHeader("X-Device-Id"), request.getHeader("X-Device-Name"), request.getHeader("X-Device-Platform"));
             BaseContext.setCurrentId(userId);
             //3、通过，放行
             return true;
@@ -62,5 +65,9 @@ public class JwtTokenInterceptor implements HandlerInterceptor {
             response.setStatus(401);
             return false;
         }
+    }
+
+    @Override public void afterCompletion(HttpServletRequest request, HttpServletResponse response, Object handler, Exception ex) {
+        BaseContext.removeCurrentId();
     }
 }

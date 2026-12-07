@@ -43,7 +43,7 @@ class FavoriteArtistsFragment :
       }
 
       R.id.item_artist.onLongClick {
-        showActions(getModel<ArtistModel>())
+        showActions(itemView, getModel<ArtistModel>())
       }
     }
   }
@@ -73,17 +73,10 @@ class FavoriteArtistsFragment :
     }
   }
 
-  private fun showActions(model: ArtistModel) {
-    MaterialAlertDialogBuilder(requireContext())
-      .setTitle(model.name.ifBlank { "歌手" })
-      .setItems(arrayOf("取消收藏", "加入播放列表")) { _, which ->
-        when (which) {
-          0 -> removeFavorite(model)
-          1 -> addToQueue(model)
-        }
-      }
-      .setNegativeButton("取消", null)
-      .show()
+  private fun showActions(anchor: android.view.View, model: ArtistModel) {
+    com.qymusic.app.widget.GlassDropdown.show(anchor, listOf("加入播放列表", "取消收藏")) { which ->
+      if (which == 0) addToQueue(model) else removeFavorite(model)
+    }
   }
 
   private fun removeFavorite(model: ArtistModel) {

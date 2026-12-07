@@ -16,7 +16,7 @@ import com.qymusic.app.ui.widget.DragSortSupport
 /**
  * 云端管理页（参考 QPlayer 插件页）：
  * - 已启用的云端平台可开关、可长按拖动排序；
- * - 未启用的平台点「启用」即可加回，至少保留一个。
+ * - 未启用的平台打开滑块开关即可加回，至少保留一个。
  *
  * 数据全部读写 [SPConfig]：云端页在 onResume 重新读取平台顺序，返回后立即生效。
  * 底部导航的显隐与排序在「底部导航管理」页，二者互不耦合。
@@ -69,7 +69,7 @@ class ModuleManagerFragment :
   // ------------------------------------------------------------------ 插件分组
 
   /**
-   * 已启用平台按 SPConfig 保存的顺序进入可拖动列表，未启用的平台以「启用」按钮展示。
+   * 已启用平台按 SPConfig 保存的顺序进入可拖动列表，未启用的平台显示关闭的滑块开关。
    * 拖动只能改变已启用平台之间的顺序，未启用平台的相对位置保持不变。
    */
   private fun renderPlugins() {
@@ -84,7 +84,11 @@ class ModuleManagerFragment :
       row.tvPluginName.text = item.name
       row.tvPluginVersion.text = item.version
       row.tvPluginDesc.text = item.desc
-      row.btnPluginEnable.setOnClickListener { setPlatformEnabled(item.platform, true) }
+      row.switchPlugin.isChecked = false
+      row.switchPlugin.contentDescription = "启用${item.name}云端平台"
+      row.switchPlugin.setOnCheckedChangeListener { _, checked ->
+        if (checked) setPlatformEnabled(item.platform, true)
+      }
       binding.llDisabled.addView(row.root)
     }
     binding.tvDisabledEmpty.isVisible = disabled.isEmpty()
@@ -147,6 +151,7 @@ class ModuleManagerFragment :
         // 复用行时先摘掉监听，避免复用时把旧状态写回配置
         switchPlugin.setOnCheckedChangeListener(null)
         switchPlugin.isChecked = true
+        switchPlugin.contentDescription = "启用${item.name}云端平台"
         switchPlugin.setOnCheckedChangeListener { _, checked ->
           if (!checked) {
             setPlatformEnabled(item.platform, false)

@@ -4,6 +4,11 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import jakarta.servlet.http.HttpServletResponse;
+import com.qymusic.service.NeteaseHomeFeed;
+import com.qymusic.service.NeteaseHomeService;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -26,6 +31,17 @@ public class NeteaseUserController {
 
     @Resource
     private NeteaseUserService neteaseUserService;
+
+    @Resource private NeteaseHomeService homeService;
+
+    public record HomeRequest(String cookie, long userId, boolean refresh) {}
+
+    @Operation(summary = "当前账号个性化首页")
+    @PostMapping("/home")
+    public Result<NeteaseHomeFeed> home(@RequestBody HomeRequest request, HttpServletResponse response) {
+        response.setHeader("Cache-Control", "private, no-store");
+        return Result.success(homeService.load(request.cookie(), request.userId(), request.refresh()));
+    }
 
     @Operation(summary = "当前登录账号信息")
     @GetMapping("/account")

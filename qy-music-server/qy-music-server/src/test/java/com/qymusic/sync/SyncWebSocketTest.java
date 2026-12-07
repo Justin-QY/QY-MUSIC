@@ -1,6 +1,7 @@
 package com.qymusic.sync;
 
 import com.qymusic.account.AccountService;
+import com.qymusic.account.AccountSessionService;
 import com.qymusic.properties.JwtProperties;
 import com.qymusic.utils.JwtUtil;
 import jakarta.websocket.server.ServerContainer;
@@ -55,12 +56,14 @@ class SyncWebSocketTest {
         SyncPushService push = new SyncPushService();
         SyncService service = new SyncService();
         AccountService accounts = mock(AccountService.class);
+        AccountSessionService accountSessions = mock(AccountSessionService.class);
         when(accounts.exists(1L)).thenReturn(true);
         JwtProperties properties = new JwtProperties();
         properties.setUserSecretKey("isolated-test-key-never-used-in-production");
         ReflectionTestUtils.setField(service, "accountService", accounts);
         ReflectionTestUtils.setField(service, "pushService", push);
         ReflectionTestUtils.setField(service, "jwtProperties", properties);
+        ReflectionTestUtils.setField(service, "accountSessions", accountSessions);
         SyncWebSocket.init(service, push);
         WebSocket valid = null;
         try {
@@ -71,8 +74,10 @@ class SyncWebSocketTest {
             SyncSnapshot attached = service.attach(1L, device);
             String url = "ws://localhost:" + tomcat.getConnector().getLocalPort() + "/sync/ws?sessionId="
                     + attached.getState().getSessionId() + "&deviceId=test-phone&token=" + attached.getToken();
-            String a = JwtUtil.createJWT(properties.getUserSecretKey(), 60000, new java.util.HashMap<>(Map.of("userId", 1L)));
-            String b = JwtUtil.createJWT(properties.getUserSecretKey(), 60000, new java.util.HashMap<>(Map.of("userId", 2L)));
+            String a = JwtUtil.createJWT(properties.getUserSecretKey(), 60000,
+                    new java.util.HashMap<>(Map.of("userId", 1L, "sid", "test-session-a")));
+            String b = JwtUtil.createJWT(properties.getUserSecretKey(), 60000,
+                    new java.util.HashMap<>(Map.of("userId", 2L, "sid", "test-session-b")));
             HttpClient client = HttpClient.newHttpClient();
             Listener listener = new Listener();
             valid = client.newWebSocketBuilder().header("authorization", "Bearer " + a)

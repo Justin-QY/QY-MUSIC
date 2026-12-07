@@ -69,6 +69,17 @@
         app:popExitAnim="@anim/slide_out_right" />
 
     <fragment
+        android:id="@+id/albumInfoFragment"
+        android:name="com.qymusic.app.ui.fragment.album.AlbumInfoFragment"
+        tools:label="专辑信息"
+        tools:layout="@layout/fragment_album_info">
+        <argument
+            android:name="album"
+            app:argType="com.qymusic.app.model.UserAlbum"
+            app:nullable="false" />
+    </fragment>
+
+    <fragment
         android:id="@+id/playlistInfoFragment"
         android:name="com.qymusic.app.ui.fragment.playlist.PlayListInfoFragment"
         tools:label="歌单信息"
@@ -294,7 +305,7 @@
     <fragment
         android:id="@+id/deviceSyncFragment"
         android:name="com.qymusic.app.ui.fragment.setting.DeviceSyncFragment"
-        android:label="设备同步"
+        android:label="账号与备份"
         tools:layout="@layout/fragment_device_sync" />
 
     <fragment

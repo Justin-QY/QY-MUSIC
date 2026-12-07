@@ -41,12 +41,12 @@
             android:textSize="22sp"
             android:textStyle="bold" />
 
-        <com.google.android.material.button.MaterialButtonToggleGroup
+        <com.qymusic.app.widget.GlassSegmentGroup
             android:id="@+id/toggle_login_method"
             android:layout_width="match_parent"
             android:layout_height="48dp"
             android:layout_marginTop="16dp"
-            android:background="@drawable/bg_login_segment_container"
+            android:background="@drawable/bg_segment_container"
             android:padding="4dp"
             app:checkedButton="@id/btn_method_qr"
             app:selectionRequired="true"
@@ -100,7 +100,7 @@
                 app:cornerRadius="14dp"
                 app:strokeWidth="0dp" />
 
-        </com.google.android.material.button.MaterialButtonToggleGroup>
+        </com.qymusic.app.widget.GlassSegmentGroup>
 
         <LinearLayout
             android:id="@+id/group_qr"

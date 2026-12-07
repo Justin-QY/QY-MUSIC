@@ -647,7 +647,7 @@ public class NeteaseCatalogService {
         return page;
     }
 
-    private Music toMusic(JsonNode song) {
+    Music toMusic(JsonNode song) {
         if (song == null || song.isMissingNode() || song.isNull()) {
             return null;
         }

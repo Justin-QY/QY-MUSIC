@@ -86,36 +86,11 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
             }
         }
 
-    /**
-     * 登录成功后，按「界面设置 → 登录云端后询问切换曲库」询问是否把首页曲库
-     * 切到刚登录的平台。默认关闭；只在开启且当前曲库与登录平台不一致时提示一次。
-     */
+    /** 登录成功只根据切换曲库开关决定是否切换；个人推荐由独立开关控制。 */
     private fun askSwitchCatalog(loginPlatform: String) {
-        if (!SPConfig.askSwitchCatalogOnLogin()) {
-            return
-        }
-        val target = SPConfig.catalogSourceOf(loginPlatform)
-        if (target == SPConfig.catalogSource()) {
-            reloadHomeWithNewCatalog()
-            return
-        }
-        if (!isAdded || view == null) {
-            return
-        }
-        val label = SPConfig.platformLabel(target)
-        MaterialAlertDialogBuilder(requireContext())
-            .setTitle("切换到$label 个性化推荐")
-            .setMessage(
-                "已登录$label，是否把首页曲库切换到$label，" +
-                    "展示该账号的每日推荐和推荐歌单？"
-            )
-            .setPositiveButton("切换") { _, _ ->
-                SPConfig.setCatalogSource(target)
-                toast("已切换到$label，正在刷新首页")
-                reloadHomeWithNewCatalog()
-            }
-            .setNegativeButton("保持当前", null)
-            .show()
+        if (!SPConfig.switchCatalogOnLogin()) return
+        SPConfig.setCatalogSource(SPConfig.catalogSourceOf(loginPlatform))
+        if (isAdded && view != null) reloadHomeWithNewCatalog()
     }
 
     /** 回到首页并强制重建，保证首页、榜单等按新曲库重新拉取数据 */
@@ -168,6 +143,13 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
         binding.tvMoreLiked.setOnClickListener { openAll("liked") }
         binding.tvMorePlaylists.setOnClickListener { openAll("playlists") }
         binding.tvMoreArtists.setOnClickListener { openAll("artists") }
+        binding.tvMoreAlbums.setOnClickListener { openAll(if (showPurchasedAlbums) "albums_purchased" else "albums_favorites") }
+        binding.toggleAlbums.check(R.id.btn_album_favorites)
+        binding.toggleAlbums.addOnButtonCheckedListener { _, id, checked ->
+            if (!checked) return@addOnButtonCheckedListener
+            showPurchasedAlbums = id == R.id.btn_album_purchased
+            renderAlbums()
+        }
     }
 
     override fun initData() {
@@ -182,6 +164,56 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
         bindDaily(emptyList())
         bindPlaylists(emptyList())
         bindArtists(emptyList())
+        albumShelf = null
+        albumJob?.cancel()
+        binding.llAlbums.removeAllViews()
+    }
+
+    private var showPurchasedAlbums = false
+    private var albumShelf: com.qymusic.app.model.UserAlbumShelf? = null
+    private var albumJob: kotlinx.coroutines.Job? = null
+
+    private fun loadAlbums(force: Boolean) {
+        val target = platform
+        CloudRepository.cachedAlbums(target)?.let { albumShelf = it; renderAlbums() } ?: run {
+            albumShelf = null; binding.llAlbums.removeAllViews(); binding.tvAlbumsState.isVisible = true
+            binding.tvAlbumsState.text = "正在读取专辑…"
+        }
+        albumJob?.cancel()
+        albumJob = viewLifecycleOwner.lifecycleScope.launch {
+            val shelf = try { CloudRepository.albums(target, force) } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { com.qymusic.app.model.UserAlbumShelf(message = e.message ?: "专辑读取失败，请稍后重试") }
+            if (platform != target || !isLogged(target)) return@launch
+            albumShelf = shelf
+            renderAlbums()
+        }
+    }
+
+    private fun renderAlbums() {
+        if (view == null) return
+        val shelf = albumShelf ?: return
+        val supported = if (showPurchasedAlbums) shelf.purchasedSupported else shelf.favoritesSupported
+        val list = if (showPurchasedAlbums) shelf.purchased else shelf.favorites
+        val failed = shelf.status == "expired" || shelf.status == "unavailable" && !shelf.favoritesSupported && !shelf.purchasedSupported
+        val message = when {
+            failed -> shelf.message.ifBlank { "专辑读取失败，请稍后重试" }
+            !supported -> "${platformName()}暂不提供${if (showPurchasedAlbums) "已购" else "收藏"}专辑读取"
+            showPurchasedAlbums && shelf.status == "partial" -> shelf.message.ifBlank { "已购专辑暂时无法读取" }
+            list.isEmpty() -> if (showPurchasedAlbums) "还没有已购专辑" else "还没有收藏专辑"
+            else -> ""
+        }
+        binding.tvAlbumsState.text = message
+        binding.tvAlbumsState.isVisible = message.isNotEmpty()
+        binding.tvMoreAlbums.isVisible = message.isEmpty() && list.size > 6
+        val shown = if (message.isEmpty()) list.take(6) else emptyList()
+        bindGrid(binding.llAlbums, shown.size) { index ->
+            val model = shown[index]
+            val item = com.qymusic.app.databinding.ItemUserAlbumBinding.inflate(layoutInflater, binding.llAlbums, false)
+            item.m = model
+            item.executePendingBindings()
+            item.root.setOnClickListener { navController.navigate(R.id.albumInfoFragment, bundleOf("album" to model)) }
+            item.root
+        }
     }
 
     override fun onDestroyView() {
@@ -478,7 +510,7 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
             view.setBackgroundColor(android.graphics.Color.TRANSPARENT)
         }
         val attr = if (selected) {
-            com.google.android.material.R.attr.colorOnPrimary
+            com.google.android.material.R.attr.colorOnSurface
         } else {
             com.google.android.material.R.attr.colorOnSurfaceVariant
         }
@@ -522,6 +554,7 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
             ?.let { bindArtists(it.take(6)) }
         CloudDataCache.get<PlayListModel>(CloudDataCache.DAILY_KEY)
             ?.let { bindDaily(it.take(10)) }
+        loadAlbums(force)
 
         // 同一平台刚加载过且未过期：缓存已经铺好，无需再请求
         if (!force && target == loadedPlatform && now - loadedAt < DATA_TTL_MS) {

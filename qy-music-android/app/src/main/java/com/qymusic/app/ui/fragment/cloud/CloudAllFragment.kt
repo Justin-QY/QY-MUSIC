@@ -37,6 +37,7 @@ class CloudAllFragment : BaseMusicAppbarFragment<FragmentCloudAllBinding>(R.layo
     override fun getMusicModels(): List<Any?>? = binding.rvAll.models
 
     override fun initView() {
+        setTitle(when (type) { "liked" -> "我喜欢的音乐"; "playlists" -> "我的歌单"; "albums_favorites" -> "收藏专辑"; "albums_purchased" -> "已购专辑"; else -> "收藏的歌手" })
         when (type) {
             "liked" -> binding.rvAll.setupMusicRv(this)
             "playlists" -> binding.rvAll.grid(3)
@@ -46,6 +47,16 @@ class CloudAllFragment : BaseMusicAppbarFragment<FragmentCloudAllBinding>(R.layo
                     navController.navigate(
                         R.id.playlistInfoFragment,
                         bundleOf("playlist" to getModel<PlayListModel>())
+                    )
+                }
+            }
+            "albums_favorites", "albums_purchased" -> binding.rvAll.grid(3)
+                .dividerSpace(12.dp, DividerOrientation.GRID).setup {
+                addType<com.qymusic.app.model.UserAlbum>(R.layout.item_user_album)
+                R.id.item_user_album.onClick {
+                    navController.navigate(
+                        R.id.albumInfoFragment,
+                        bundleOf("album" to getModel<com.qymusic.app.model.UserAlbum>())
                     )
                 }
             }
@@ -99,6 +110,13 @@ class CloudAllFragment : BaseMusicAppbarFragment<FragmentCloudAllBinding>(R.layo
                         if (list.isNotEmpty()) {
                             binding.rvAll.models = list
                         }
+                    }
+                    "albums_favorites", "albums_purchased" -> {
+                        val purchased = type == "albums_purchased"
+                        val shelf = CloudRepository.cachedAlbums(platform) ?: CloudRepository.albums(platform)
+                        val list = if (purchased) shelf.purchased else shelf.favorites
+                        if (shelf.status == "expired" || list.isEmpty() && shelf.message.isNotBlank()) toast(shelf.message)
+                        binding.rvAll.models = list
                     }
                     else -> {
                         val cacheKey = CloudDataCache.artistsKey(platform)

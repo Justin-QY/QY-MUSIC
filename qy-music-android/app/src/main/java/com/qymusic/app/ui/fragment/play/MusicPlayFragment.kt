@@ -325,14 +325,11 @@ class MusicPlayFragment :
         currentBridge = MusicBridge.MP3_320K
       }
       val currentItem = MusicBridge.entries.indexOf(currentBridge)
-      MaterialAlertDialogBuilder(requireContext())
-        .setTitle("选择音质")
-        .setSingleChoiceItems(labels, currentItem) { dialog, which ->
-          SPConfig.setCurrentBridge(MusicBridge.entries[which].level)
-          rePlay()
-          dialog.dismiss()
-        }.setPositiveButton("取消", null)
-        .show()
+      com.qymusic.app.widget.GlassDropdown.show(binding.btnQuality, labels.toList(), currentItem) { which ->
+        if (which == currentItem) return@show
+        SPConfig.setCurrentBridge(MusicBridge.entries[which].level)
+        rePlay()
+      }
     }
 
     binding.btnDownload.setOnClickListener {
@@ -343,23 +340,18 @@ class MusicPlayFragment :
         currentBridgeLevel = MusicBridge.MP3_320K
       }
       val currentItem = MusicBridge.entries.indexOf(currentBridgeLevel)
-      var currentBridge = MusicBridge.entries[currentItem]
-      MaterialAlertDialogBuilder(requireContext())
-        .setTitle("选择音质")
-        .setSingleChoiceItems(labels, currentItem) { dialog, which ->
-          currentBridge = MusicBridge.entries[which]
+      val downloadLabels = labels.map { "下载 $it" }
+      com.qymusic.app.widget.GlassDropdown.show(binding.btnDownload, downloadLabels, currentItem) { which ->
+        val currentBridge = MusicBridge.entries[which]
+        val musicModel = mainViewModel.musicModel.value
+        if (musicModel.id == 0L) {
+          toast("请选择有效音乐下载")
+          return@show
         }
-        .setPositiveButton("下载") { dialog, which ->
-          val musicModel = mainViewModel.musicModel.value
-          if (musicModel.id == 0L) {
-            toast("请选择有效音乐下载")
-            return@setPositiveButton
-          }
-          Log.i(TAG, "download: $_downloadService, $musicModel, $currentBridge")
-          _downloadService?.addDownload(musicModel, currentBridge)
-        }
-        .setNegativeButton("取消", null)
-        .show()
+        Log.i(TAG, "download: $_downloadService, $musicModel, $currentBridge")
+        _downloadService?.addDownload(musicModel, currentBridge)
+        toast("已加入下载：${labels[which]}")
+      }
     }
   }
 

@@ -68,8 +68,10 @@
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="8dp"
                 android:paddingBottom="4dp"
-                android:background="@drawable/bg_player_card">
+                android:background="@android:color/transparent">
 
+                <com.qymusic.app.widget.FrostedPlayerSurface android:id="@+id/mini_glass"
+                    android:layout_width="0dp" android:layout_height="0dp" app:layout_constraintStart_toStartOf="parent" app:layout_constraintEnd_toEndOf="parent" app:layout_constraintTop_toTopOf="parent" app:layout_constraintBottom_toBottomOf="parent" />
                 <ImageView
                     android:id="@+id/music_cover"
                     android:layout_width="44dp"
@@ -232,6 +234,9 @@
                 android:background="?attr/colorSurface"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent">
+
+                <com.qymusic.app.widget.FrostedPlayerSurface android:id="@+id/full_glass"
+                    android:layout_width="0dp" android:layout_height="0dp" app:layout_constraintStart_toStartOf="parent" app:layout_constraintEnd_toEndOf="parent" app:layout_constraintTop_toTopOf="parent" app:layout_constraintBottom_toBottomOf="parent" />
 
                 <ImageButton
                     android:id="@+id/btn_close"

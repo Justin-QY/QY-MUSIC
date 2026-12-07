@@ -262,8 +262,10 @@ public class QqMusicClient {
      */
     public JsonNode recommendFeed(String cookie, int page, int num) {
         ObjectNode param = MAPPER.createObjectNode();
-        param.put("Page", Math.max(0, page));
-        param.put("Num", Math.max(1, Math.min(50, num)));
+        param.put("page", Math.max(1, page));
+        param.put("direction", 0);
+        param.put("s_num", 0);
+        param.putArray("v_cache");
         return post(24, 0, "music.recommend.RecommendFeed", "get_recommend_feed", param, cookie);
     }
 
@@ -272,10 +274,45 @@ public class QqMusicClient {
      */
     public JsonNode recommendPlaylists(String cookie, int size) {
         ObjectNode param = MAPPER.createObjectNode();
-        param.put("cmd", 2);
-        param.put("category_id", 10000000);
-        param.put("size", Math.max(1, Math.min(50, size)));
+        param.put("From", 0);
+        param.put("Size", Math.max(1, Math.min(50, size)));
         return post(24, 0, "music.playlist.PlaylistSquare", "GetRecommendFeed", param, cookie);
+    }
+
+    /** 必须通过登录态接口，不能用公开资料或 Cookie 中存在 uin 判断凭据有效。 */
+    public JsonNode loginUser(String cookie) {
+        return post(24, 0, "music.UserInfo.userInfoServer", "GetLoginUserInfo", MAPPER.createObjectNode(), cookie);
+    }
+
+    public JsonNode guessRecommend(String cookie) {
+        ObjectNode param = MAPPER.createObjectNode();
+        param.put("id", 99); param.put("num", 15); param.put("from", 0); param.put("scene", 0);
+        param.putArray("song_ids");
+        return post(24, 0, "music.radioProxy.MbTrackRadioSvr", "get_radio_track", param, cookie);
+    }
+
+    /** 收藏的专辑；euin 来自登录用户信息接口，接口按登录态校验归属。 */
+    public JsonNode favoriteAlbums(String cookie, String euin, int offset, int size) {
+        ObjectNode param = MAPPER.createObjectNode();
+        param.put("euin", euin == null ? "" : euin);
+        param.put("offset", Math.max(0, offset));
+        param.put("size", Math.max(1, Math.min(100, size)));
+        return post(24, 4_747_474, "music.musicasset.AlbumFavRead", "CgiGetAlbumFavInfo", param, cookie);
+    }
+
+    public JsonNode albumDetail(String albumMid) {
+        ObjectNode param = MAPPER.createObjectNode();
+        param.put("albumMid", albumMid);
+        return post(24, 0, "music.musichallAlbum.AlbumInfoServer", "GetAlbumDetail", param, null);
+    }
+
+    public JsonNode albumSongs(String albumMid, int begin, int num) {
+        ObjectNode param = MAPPER.createObjectNode();
+        param.put("albumMid", albumMid);
+        param.put("begin", Math.max(0, begin));
+        param.put("num", Math.max(1, Math.min(100, num)));
+        param.put("order", 2);
+        return post(24, 0, "music.musichallAlbum.AlbumSongList", "GetAlbumSongList", param, null);
     }
 
     /**
@@ -407,7 +444,8 @@ public class QqMusicClient {
         }
         java.util.Set<String> keep = java.util.Set.of(
                 "uin", "qqmusic_key", "qm_keyst", "musickey", "musicid",
-                "p_skey", "skey", "RK", "qqmusic_uin", "tmeLoginType");
+                "p_skey", "skey", "RK", "qqmusic_uin", "tmeLoginType",
+                "encryptUin", "encrypt_uin", "euin");
         StringBuilder sb = new StringBuilder();
         for (String part : cookie.split(";")) {
             String[] kv = part.trim().split("=", 2);

@@ -31,6 +31,14 @@ class SerializationConverter(
   override fun <R> onConvert(succeed: Type, response: Response): R? {
     try {
       val httpCode = response.code
+      if (httpCode == 401 && response.request.url.host == "api.qyder.com") {
+        val requestToken = response.request.header("Authorization")?.removePrefix("Bearer ").orEmpty()
+        if (requestToken.isNotBlank() && requestToken == com.qymusic.app.config.SPConfig.accountToken()) {
+          android.os.Handler(android.os.Looper.getMainLooper()).post {
+            if (requestToken == com.qymusic.app.config.SPConfig.accountToken()) com.qymusic.app.account.AccountRepository.logoutLocal()
+          }
+        }
+      }
       when {
         httpCode in 200..299 -> Unit
         httpCode in 400..499 -> throw RequestParamsException(response, httpCode.toString())

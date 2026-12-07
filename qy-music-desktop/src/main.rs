@@ -5,9 +5,9 @@ mod audio;
 mod model;
 mod store;
 mod theme;
-mod ws;
 #[cfg(windows)]
 mod web_login;
+mod ws;
 
 #[cfg(not(windows))]
 mod web_login {
@@ -111,7 +111,11 @@ enum Msg {
         cookie: String,
         account: Account,
     },
-    CloudEvent { platform: String, cookie: String, message: Box<Msg> },
+    CloudEvent {
+        platform: String,
+        cookie: String,
+        message: Box<Msg>,
+    },
     CloudLiked(Vec<Music>),
     CloudPlaylists(Vec<PlayList>),
     CloudDailySongs(Vec<Music>),
@@ -168,7 +172,8 @@ struct SyncSender {
 
 impl SyncSender {
     fn send(&self, message: Msg) -> Result<(), tokio::sync::mpsc::error::SendError<Msg>> {
-        self.tx.send(Msg::SyncEvent(self.generation, Box::new(message)))
+        self.tx
+            .send(Msg::SyncEvent(self.generation, Box::new(message)))
     }
 }
 
@@ -491,7 +496,11 @@ fn url_enc(value: &str) -> String {
 fn sync_diagnostic(message: &str) {
     if let Some(path) = std::env::var_os("QYMUSIC_DIAGNOSTIC_LOG") {
         use std::io::Write;
-        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+        {
             let _ = writeln!(file, "{message}");
         }
     }
@@ -502,7 +511,8 @@ fn is_stale_snapshot(current: Option<&SyncSnapshot>, incoming: &SyncSnapshot) ->
         Some(current) => {
             current.state.session_id == incoming.state.session_id
                 && (incoming.state.version < current.state.version
-                    || incoming.state.version == current.state.version && incoming.server_time < current.server_time)
+                    || incoming.state.version == current.state.version
+                        && incoming.server_time < current.server_time)
         }
         None => false,
     }
@@ -510,7 +520,10 @@ fn is_stale_snapshot(current: Option<&SyncSnapshot>, incoming: &SyncSnapshot) ->
 
 impl App {
     fn sync_sender(&self) -> SyncSender {
-        SyncSender { generation: self.sync_gen.load(Ordering::SeqCst), tx: self.tx.clone() }
+        SyncSender {
+            generation: self.sync_gen.load(Ordering::SeqCst),
+            tx: self.tx.clone(),
+        }
     }
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         theme::setup_fonts(&cc.egui_ctx);
@@ -646,6 +659,8 @@ impl App {
         if changed {
             self.save_store();
         }
+        self.api
+            .set_device_info(&self.store.device_id, &self.store.device_name);
     }
 
     fn sync_joined(&self) -> bool {
@@ -675,7 +690,11 @@ impl App {
         }
         let elapsed = if state.playing {
             (snapshot.server_time - state.updated_at).max(0) as f64 / 1000.0
-                + self.sync.received_at.map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0)
+                + self
+                    .sync
+                    .received_at
+                    .map(|t| t.elapsed().as_secs_f64())
+                    .unwrap_or(0.0)
         } else {
             0.0
         };
@@ -767,16 +786,15 @@ impl App {
                         url_enc(&device),
                         url_enc(&token)
                     );
-                    let headers = vec![(
-                        "Authorization".to_string(),
-                        format!("Bearer {account}"),
-                    )];
+                    let headers = vec![("Authorization".to_string(), format!("Bearer {account}"))];
                     let mut conn = match ws::WsConn::connect(&path, &headers) {
                         Ok(conn) => conn,
                         Err(e) => {
                             if e.contains("拒绝") {
                                 // 服务端不让连（会话或账号对不上）：让主循环清掉会话重新接入
-                                let _ = tx.send(Msg::SyncFailed("会话或令牌失效，请重新接入".to_string()));
+                                let _ = tx.send(Msg::SyncFailed(
+                                    "会话或令牌失效，请重新接入".to_string(),
+                                ));
                                 break 'outer;
                             }
                             std::thread::sleep(Duration::from_secs(backoff));
@@ -784,7 +802,10 @@ impl App {
                             continue;
                         }
                     };
-                    if gen.load(Ordering::SeqCst) != generation { conn.close(); break; }
+                    if gen.load(Ordering::SeqCst) != generation {
+                        conn.close();
+                        break;
+                    }
                     up.store(true, Ordering::SeqCst);
                     let _ = tx.send(Msg::SyncSocket(true));
                     let mut last_ping = Instant::now();
@@ -799,7 +820,9 @@ impl App {
                                 last_alive = Instant::now();
                                 let _ = tx.send(Msg::SyncPush(text));
                             }
-                            Ok(ws::Incoming::Alive) => { last_alive = Instant::now(); }
+                            Ok(ws::Incoming::Alive) => {
+                                last_alive = Instant::now();
+                            }
                             Ok(ws::Incoming::Idle) => {}
                             Ok(ws::Incoming::Closed) | Err(_) => break,
                         }
@@ -866,7 +889,9 @@ impl App {
     }
 
     fn refresh_shared_queue(&mut self) {
-        if self.sync.queue_fetch_pending || !self.sync_joined() { return; }
+        if self.sync.queue_fetch_pending || !self.sync_joined() {
+            return;
+        }
         self.sync.queue_fetch_pending = true;
         let api = self.api.clone();
         let tx = self.sync_sender();
@@ -875,8 +900,12 @@ impl App {
         let token = self.store.sync_token.clone();
         self.rt.spawn(async move {
             match api.sync_queue(&session, &device, &token).await {
-                Ok(queue) => { let _ = tx.send(Msg::SyncQueueView(queue)); }
-                Err(error) => { let _ = tx.send(Msg::SyncFailed(error)); }
+                Ok(queue) => {
+                    let _ = tx.send(Msg::SyncQueueView(queue));
+                }
+                Err(error) => {
+                    let _ = tx.send(Msg::SyncFailed(error));
+                }
             }
         });
     }
@@ -931,33 +960,34 @@ impl App {
             return;
         }
         // 音频线程必须已加载当前歌曲并应用当前命令，旧的 0 秒/暂停状态不能回写服务器。
-        if self.player.index.is_some() && self.player.status.lock().map(|s|
-            s.token != self.player.token || s.command_version != self.sync.last_command_version
-        ).unwrap_or(true) { return; }
+        if self.player.index.is_some()
+            && self
+                .player
+                .status
+                .lock()
+                .map(|s| {
+                    s.token != self.player.token
+                        || s.command_version != self.sync.last_command_version
+                })
+                .unwrap_or(true)
+        {
+            return;
+        }
         self.sync.report_busy = true;
-        let status_position = self
-            .player
-            .status
-            .lock()
-            .map(|s| s.position)
-            .unwrap_or(0.0);
+        let status_position = self.player.status.lock().map(|s| s.position).unwrap_or(0.0);
         let playing = self.is_playing();
         let index = self.player.index.unwrap_or(0) as i64;
         let track = self.player.current().map(SyncTrack::from_music);
         let count = self.player.queue.len() as i64;
         // 队列指纹：换了同样首数的歌单时首数不变，但内容变了，也要重新上报
-        let signature = self
-            .player
-            .queue
-            .iter()
-            .fold(count as u64, |acc, music| {
-                acc.rotate_left(7)
-                    ^ (music.id as u64)
-                    ^ music
-                        .source
-                        .bytes()
-                        .fold(0x9e37_u64, |a, b| (a ^ (b as u64)).wrapping_mul(31))
-            });
+        let signature = self.player.queue.iter().fold(count as u64, |acc, music| {
+            acc.rotate_left(7)
+                ^ (music.id as u64)
+                ^ music
+                    .source
+                    .bytes()
+                    .fold(0x9e37_u64, |a, b| (a ^ (b as u64)).wrapping_mul(31))
+        });
         let queue = if count != self.sync.last_reported_queue_size
             || signature != self.sync.last_queue_signature
         {
@@ -980,7 +1010,10 @@ impl App {
         });
         if let Some(queue) = queue {
             if let Some(map) = body.as_object_mut() {
-                map.insert("queue".into(), serde_json::to_value(queue).unwrap_or_default());
+                map.insert(
+                    "queue".into(),
+                    serde_json::to_value(queue).unwrap_or_default(),
+                );
             }
         }
 
@@ -1021,7 +1054,12 @@ impl App {
         }
 
         if !active {
-            if let Some(track) = self.sync.snapshot.as_ref().and_then(|s| s.state.track.clone()) {
+            if let Some(track) = self
+                .sync
+                .snapshot
+                .as_ref()
+                .and_then(|s| s.state.track.clone())
+            {
                 let key = (track.source.clone(), track.id);
                 if self.lyric_for.as_ref() != Some(&key) {
                     self.lyric_for = Some(key.clone());
@@ -1029,7 +1067,9 @@ impl App {
                     let api = self.api.clone();
                     let tx = self.sync_sender();
                     self.rt.spawn(async move {
-                        if let Ok(text) = api.lyric(&track.to_music()).await { let _ = tx.send(Msg::Lyric { key, text }); }
+                        if let Ok(text) = api.lyric(&track.to_music()).await {
+                            let _ = tx.send(Msg::Lyric { key, text });
+                        }
                     });
                 }
             }
@@ -1047,7 +1087,14 @@ impl App {
             return;
         }
         self.sync.last_command_version = command_version;
-        if playing && self.player.status.lock().map(|s| !s.available).unwrap_or(true) {
+        if playing
+            && self
+                .player
+                .status
+                .lock()
+                .map(|s| !s.available)
+                .unwrap_or(true)
+        {
             self.send_sync_kind("pause");
             self.toast("电脑暂时没有可用音频设备，已保留进度并暂停。连接扬声器后点播放重试");
         }
@@ -1062,8 +1109,15 @@ impl App {
             return;
         }
 
-        if !was_active && self.sync.snapshot.as_ref().map(|s| s.state.queue_size == 0).unwrap_or(false)
-            && !self.player.queue.is_empty() {
+        if !was_active
+            && self
+                .sync
+                .snapshot
+                .as_ref()
+                .map(|s| s.state.queue_size == 0)
+                .unwrap_or(false)
+            && !self.player.queue.is_empty()
+        {
             self.sync.last_reported_queue_size = -1;
             self.report_now();
             return;
@@ -1078,7 +1132,10 @@ impl App {
     }
 
     fn apply_sync_state(&mut self, index: i64, position_ms: i64, playing: bool) {
-        sync_diagnostic(&format!("apply index={index} position={position_ms} playing={playing} loading={} failed={}", self.player.loading, self.player.load_failed));
+        sync_diagnostic(&format!(
+            "apply index={index} position={position_ms} playing={playing} loading={} failed={}",
+            self.player.loading, self.player.load_failed
+        ));
         // 这首歌之前没加载成功，而对方要求播放：重新加载这首歌（不跳过）
         if self.player.load_failed && playing && self.player.index == Some(index.max(0) as usize) {
             self.player.load_failed = false;
@@ -1096,7 +1153,8 @@ impl App {
             self.sync.pending_seek = Some(position_ms as f64 / 1000.0);
         } else {
             let _ = self.player.audio_tx.send(AudioCmd::ApplySync {
-                position: position_ms as f64 / 1000.0, playing,
+                position: position_ms as f64 / 1000.0,
+                playing,
                 command_version: self.sync.last_command_version,
             });
         }
@@ -1108,8 +1166,15 @@ impl App {
 
     /// 已登录账号但还没同步会话：接入账号下的同步会话
     fn start_account_attach(&mut self) {
-        if !self.account_logged_in() || self.sync_joined() || self.sync.attach_busy
-            || self.sync.last_attach.map(|t| t.elapsed() < Duration::from_secs(5)).unwrap_or(false) {
+        if !self.account_logged_in()
+            || self.sync_joined()
+            || self.sync.attach_busy
+            || self
+                .sync
+                .last_attach
+                .map(|t| t.elapsed() < Duration::from_secs(5))
+                .unwrap_or(false)
+        {
             return;
         }
         self.sync.attach_busy = true;
@@ -1223,10 +1288,17 @@ impl App {
         let api = self.api.clone();
         let session = self.store.sync_session_id.clone();
         let device = self.store.device_id.clone();
-        let token = self.store.sync_token.clone();
-        if !session.is_empty() && !token.is_empty() {
-            self.rt
-                .spawn(async move { let _ = api.sync_leave(&session, &device, &token).await; });
+        let sync_token = self.store.sync_token.clone();
+        let account_token = self.store.account_token.clone();
+        if (!session.is_empty() && !sync_token.is_empty()) || !account_token.is_empty() {
+            self.rt.spawn(async move {
+                if !session.is_empty() && !sync_token.is_empty() {
+                    let _ = api.sync_leave(&session, &device, &sync_token).await;
+                }
+                if !account_token.is_empty() {
+                    let _ = api.account_logout(&account_token).await;
+                }
+            });
         }
         self.store.account_token.clear();
         self.store.account_email.clear();
@@ -1416,11 +1488,7 @@ impl App {
         self.rt.spawn(async move {
             match api.playlist_info(id, page, 30).await {
                 Ok(data) => {
-                    let _ = tx.send(Msg::Playlist {
-                        data,
-                        page,
-                        append,
-                    });
+                    let _ = tx.send(Msg::Playlist { data, page, append });
                 }
                 Err(e) => {
                     let _ = tx.send(Msg::Err(e));
@@ -1454,11 +1522,7 @@ impl App {
         self.rt.spawn(async move {
             match api.rank_songs(id, page, 30).await {
                 Ok(data) => {
-                    let _ = tx.send(Msg::Rank {
-                        data,
-                        page,
-                        append,
-                    });
+                    let _ = tx.send(Msg::Rank { data, page, append });
                 }
                 Err(e) => {
                     let _ = tx.send(Msg::Err(e));
@@ -1548,9 +1612,13 @@ impl App {
         let cookie = acc.cookie.clone();
         let uid = acc.uid;
         self.rt.spawn(async move {
-            let send = |message: Msg| { let _ = tx.send(Msg::CloudEvent {
-                platform: platform.clone(), cookie: cookie.clone(), message: Box::new(message),
-            }); };
+            let send = |message: Msg| {
+                let _ = tx.send(Msg::CloudEvent {
+                    platform: platform.clone(),
+                    cookie: cookie.clone(),
+                    message: Box::new(message),
+                });
+            };
             if let Ok(v) = api.cloud_liked(&platform, &cookie, uid).await {
                 send(Msg::CloudLiked(v));
             }
@@ -1893,12 +1961,13 @@ impl App {
     /// 某脚本在本次测试中各平台的命中情况，按展示顺序返回 (平台, 标签, 命中数, 总数)。
     fn lx_script_platform_hits(&self, id: &str) -> [(&'static str, &'static str, usize, usize); 3] {
         [("kg", "酷狗"), ("wy", "网易云"), ("qq", "QQ音源")].map(|(key, label)| {
-            match self
-                .lx_test_items
-                .iter()
-                .find(|item| item.platform == key)
-            {
-                Some(item) => (key, label, item.hits.get(id).copied().unwrap_or(0), item.total),
+            match self.lx_test_items.iter().find(|item| item.platform == key) {
+                Some(item) => (
+                    key,
+                    label,
+                    item.hits.get(id).copied().unwrap_or(0),
+                    item.total,
+                ),
                 None => (key, label, 0, 0),
             }
         })
@@ -2039,7 +2108,9 @@ impl App {
         let tx = self.tx.clone();
         let play_music = music.clone();
         self.rt.spawn(async move {
-            let fail = |error: String| { let _ = tx.send(Msg::TrackFailed { token, error }); };
+            let fail = |error: String| {
+                let _ = tx.send(Msg::TrackFailed { token, error });
+            };
             if !official && !lx && !(third_party && !third_party_key.is_empty()) {
                 fail("请至少在「播放音源」设置里启用一个音源".to_string());
                 return;
@@ -2121,10 +2192,7 @@ impl App {
                 let state_for_wait = state.clone();
                 tokio::spawn(async move {
                     let for_download = download_state.clone();
-                    if let Err(e) = api
-                        .download_streamed(&play_url, &dest, for_download)
-                        .await
-                    {
+                    if let Err(e) = api.download_streamed(&play_url, &dest, for_download).await {
                         download_state.failed.store(true, Ordering::SeqCst);
                         let _ = tx_failed.send(Msg::TrackFailed {
                             token: failed_token,
@@ -2172,7 +2240,12 @@ impl App {
 
     fn toggle_play(&mut self) {
         if self.sync_joined() {
-            let playing = self.sync.snapshot.as_ref().map(|s| s.state.playing).unwrap_or(false);
+            let playing = self
+                .sync
+                .snapshot
+                .as_ref()
+                .map(|s| s.state.playing)
+                .unwrap_or(false);
             self.send_sync_kind(if playing { "pause" } else { "play" });
             return;
         }
@@ -2186,11 +2259,7 @@ impl App {
             return;
         }
         let playing = self.is_playing();
-        if !playing
-            && self.sync_joined()
-            && self.sync.paused_by_sync
-            && !self.sync_is_active()
-        {
+        if !playing && self.sync_joined() && self.sync.paused_by_sync && !self.sync_is_active() {
             // 歌曲加载好了但因为「不是出声设备」被按住：用户在本机点播放 = 主动接管出声
             self.sync.paused_by_sync = false;
             self.sync.takeover_pending = true;
@@ -2257,8 +2326,16 @@ impl App {
 
     fn enqueue(&mut self, music: &Music) {
         if self.sync_joined() {
-            if self.sync.queue_fetch_pending { self.toast("正在同步队列，请稍后再试"); return; }
-            let mut tracks: Vec<SyncTrack> = self.sync.shared_queue.iter().map(SyncTrack::from_music).collect();
+            if self.sync.queue_fetch_pending {
+                self.toast("正在同步队列，请稍后再试");
+                return;
+            }
+            let mut tracks: Vec<SyncTrack> = self
+                .sync
+                .shared_queue
+                .iter()
+                .map(SyncTrack::from_music)
+                .collect();
             tracks.push(SyncTrack::from_music(music));
             if let Some(snapshot) = self.sync.snapshot.as_ref() {
                 let state = &snapshot.state;
@@ -2309,16 +2386,16 @@ impl App {
                 self.home_loading = false;
             }
             Msg::HomeCloudSongs(cookie, songs) => {
-                if cookie == self.store.netease.cookie { self.home_cloud_songs = songs; }
+                if cookie == self.store.netease.cookie {
+                    self.home_cloud_songs = songs;
+                }
             }
             Msg::HomeCloudLists(cookie, lists) => {
-                if cookie == self.store.netease.cookie { self.home_cloud_lists = lists; }
+                if cookie == self.store.netease.cookie {
+                    self.home_cloud_lists = lists;
+                }
             }
-            Msg::Playlist {
-                data,
-                page,
-                append,
-            } => {
+            Msg::Playlist { data, page, append } => {
                 let songs = data.music_list.clone();
                 let total = data.total;
                 if let Some(detail) = self.detail.as_mut() {
@@ -2342,11 +2419,7 @@ impl App {
                     detail.loading = false;
                 }
             }
-            Msg::Rank {
-                data,
-                page,
-                append,
-            } => {
+            Msg::Rank { data, page, append } => {
                 let songs = data.music_list.clone();
                 let total = data.num;
                 if let Some(detail) = self.rank_detail.as_mut() {
@@ -2361,11 +2434,7 @@ impl App {
                     detail.loading = false;
                 }
             }
-            Msg::Search {
-                data,
-                page,
-                append,
-            } => {
+            Msg::Search { data, page, append } => {
                 if append {
                     self.search_results.extend(data.data);
                 } else {
@@ -2384,7 +2453,10 @@ impl App {
                 duration,
                 stream,
             } => {
-                sync_diagnostic(&format!("ready token={token}/{} duration={duration} seek={:?}", self.player.token, self.sync.pending_seek));
+                sync_diagnostic(&format!(
+                    "ready token={token}/{} duration={duration} seek={:?}",
+                    self.player.token, self.sync.pending_seek
+                ));
                 if token != self.player.token {
                     return;
                 }
@@ -2397,8 +2469,16 @@ impl App {
                     token,
                     position: self.sync.pending_seek.take().unwrap_or(0.0),
                     playing: if self.sync_joined() {
-                        self.sync_is_active() && self.sync.snapshot.as_ref().map(|s| s.state.playing).unwrap_or(false)
-                    } else { true },
+                        self.sync_is_active()
+                            && self
+                                .sync
+                                .snapshot
+                                .as_ref()
+                                .map(|s| s.state.playing)
+                                .unwrap_or(false)
+                    } else {
+                        true
+                    },
                     command_version: self.sync.last_command_version,
                 });
                 // 加载完成的瞬间按「谁在出声、对方是不是在播」决定要不要出声，
@@ -2452,7 +2532,9 @@ impl App {
                 self.textures.pending.remove(&url);
             }
             Msg::Lyric { key, text } => {
-                let current = self.remote_playback().and_then(|(track, _, _, _)| track)
+                let current = self
+                    .remote_playback()
+                    .and_then(|(track, _, _, _)| track)
                     .map(|track| (track.source, track.id))
                     .or_else(|| self.player.current().map(|m| (m.source.clone(), m.id)));
                 if current.as_ref() == Some(&key) {
@@ -2502,17 +2584,11 @@ impl App {
                 if generation != self.cloud.qr_generation {
                     return;
                 }
-                let texture = ctx.load_texture(
-                    format!("qr-{generation}"),
-                    image,
-                    TextureOptions::NEAREST,
-                );
+                let texture =
+                    ctx.load_texture(format!("qr-{generation}"), image, TextureOptions::NEAREST);
                 self.cloud.qr_texture = Some(texture);
                 self.cloud.qr_busy = false;
-                self.cloud.qr_status = format!(
-                    "请使用{}扫码",
-                    source_label(&self.cloud.platform)
-                );
+                self.cloud.qr_status = format!("请使用{}扫码", source_label(&self.cloud.platform));
             }
             Msg::QrStatus { generation, status } => {
                 if generation != self.cloud.qr_generation {
@@ -2575,8 +2651,14 @@ impl App {
                     Err(e) => self.toast(format!("连接失败：{e}")),
                 }
             }
-            Msg::CloudEvent { platform, cookie, message } => {
-                if self.cloud.platform == platform && self.store.platform(&platform).cookie == cookie {
+            Msg::CloudEvent {
+                platform,
+                cookie,
+                message,
+            } => {
+                if self.cloud.platform == platform
+                    && self.store.platform(&platform).cookie == cookie
+                {
                     self.handle_msg(ctx, *message);
                 }
             }
@@ -2594,7 +2676,10 @@ impl App {
                 if let (Some(token), Some(device_id)) =
                     (snapshot.token.clone(), snapshot.device_id.clone())
                 {
-                    if !token.is_empty() && device_id == self.store.device_id && self.account_logged_in() {
+                    if !token.is_empty()
+                        && device_id == self.store.device_id
+                        && self.account_logged_in()
+                    {
                         self.store.sync_session_id = snapshot.state.session_id.clone();
                         self.store.sync_token = token;
                         self.save_store();
@@ -2633,7 +2718,10 @@ impl App {
                     return;
                 }
                 let latest = self.sync.snapshot.as_ref().map(|s| &s.state);
-                if latest.map(|s| queue.version < s.queue_version).unwrap_or(false) {
+                if latest
+                    .map(|s| queue.version < s.queue_version)
+                    .unwrap_or(false)
+                {
                     if let Some(state) = latest {
                         self.request_sync_queue(state.index, state.position_ms, state.playing);
                     }
@@ -2648,9 +2736,23 @@ impl App {
                     let _ = self.player.audio_tx.send(AudioCmd::Stop);
                     return;
                 }
-                let pending = self.sync.snapshot.as_ref().map(|s| (s.state.index,
-                    s.state.position_ms + if s.state.playing { (s.server_time-s.state.updated_at).max(0) } else { 0 },
-                    s.state.playing)).or(pending);
+                let pending = self
+                    .sync
+                    .snapshot
+                    .as_ref()
+                    .map(|s| {
+                        (
+                            s.state.index,
+                            s.state.position_ms
+                                + if s.state.playing {
+                                    (s.server_time - s.state.updated_at).max(0)
+                                } else {
+                                    0
+                                },
+                            s.state.playing,
+                        )
+                    })
+                    .or(pending);
                 let wanted = pending.map(|(i, _, _)| i).unwrap_or(queue.index).max(0) as usize;
                 let index = wanted.min(music.len() - 1);
                 self.player.queue = music;
@@ -2664,7 +2766,13 @@ impl App {
             }
             Msg::SyncQueueView(queue) => {
                 self.sync.queue_fetch_pending = false;
-                if self.sync.snapshot.as_ref().map(|s| queue.version < s.state.queue_version).unwrap_or(true) {
+                if self
+                    .sync
+                    .snapshot
+                    .as_ref()
+                    .map(|s| queue.version < s.state.queue_version)
+                    .unwrap_or(true)
+                {
                     self.refresh_shared_queue();
                     return;
                 }
@@ -2675,7 +2783,9 @@ impl App {
                 self.sync.busy = false;
                 self.sync.report_busy = false;
                 self.sync.queue_fetch_pending = false;
-                if self.sync.pending.take().is_some() { self.sync.last_command_version = -1; }
+                if self.sync.pending.take().is_some() {
+                    self.sync.last_command_version = -1;
+                }
                 self.sync.error = Some(error.clone());
                 if error.contains("会话") || error.contains("令牌") {
                     self.store.sync_session_id.clear();
@@ -2687,7 +2797,8 @@ impl App {
             }
             Msg::AccountAuth(auth) => {
                 // 换了账号：必须丢掉上一个账号的同步会话，否则还能控制上一个账号的设备
-                let switched = !self.store.account_token.is_empty() && self.store.account_token != auth.token;
+                let switched =
+                    !self.store.account_token.is_empty() && self.store.account_token != auth.token;
                 if switched {
                     self.sync_gen.fetch_add(1, Ordering::SeqCst);
                     self.store.netease = PlatformAccount::default();
@@ -2737,9 +2848,19 @@ impl App {
                 self.toast("密码已重置，请用新密码登录");
             }
             Msg::AccountCredentials(token, list) => {
-                if token == self.store.account_token { self.apply_credentials(list); }
+                if token == self.store.account_token {
+                    self.apply_credentials(list);
+                }
             }
             Msg::AccountFailed(error) => {
+                if error.contains("会话已失效")
+                    || error.contains("HTTP 401")
+                    || error.contains("服务器返回 401")
+                {
+                    self.account_logout();
+                    self.account_error = Some("QY账号登录已失效，请重新登录".to_string());
+                    return;
+                }
                 self.account_error = Some(error);
                 // 发送验证码失败时不要让用户白等 60 秒
                 self.account_code_cooldown = None;
@@ -2812,11 +2933,7 @@ impl App {
 
                 ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
                     ui.add_space(10.0);
-                    ui.label(
-                        RichText::new("v1.0.51 · Windows")
-                            .size(10.5)
-                            .color(p.weak),
-                    );
+                    ui.label(RichText::new("v1.0.52 · Windows").size(10.5).color(p.weak));
                     ui.add_space(8.0);
                     ui.separator();
                 });
@@ -2916,9 +3033,15 @@ impl App {
             let favs = Api::favorite_keys(&self.store.favorite_songs);
             let current = self.player.current().map(|m| m.id);
             let playing = self.is_playing();
-            if let Some(action) =
-                song_list(ui, &mut self.textures, &songs, current, playing, &favs, true)
-            {
+            if let Some(action) = song_list(
+                ui,
+                &mut self.textures,
+                &songs,
+                current,
+                playing,
+                &favs,
+                true,
+            ) {
                 match action {
                     SongAction::Play(i) => self.play_list(songs.clone(), i),
                     SongAction::Favorite(i) => {
@@ -3006,7 +3129,8 @@ impl App {
 
             ui.add_space((ui.available_height() * 0.12).min(72.0).max(12.0));
             let (logo, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
-            ui.painter().rect_filled(logo, egui::CornerRadius::same(12), p.accent);
+            ui.painter()
+                .rect_filled(logo, egui::CornerRadius::same(12), p.accent);
             theme::paint_icon(
                 ui.painter(),
                 Rect::from_center_size(logo.center(), Vec2::splat(24.0)),
@@ -3045,9 +3169,7 @@ impl App {
                             .frame(false)
                             .hint_text("输入歌名、歌手或专辑，回车搜索")
                             .font(FontId::proportional(16.0))
-                            .desired_width(
-                                (ui.available_width() - 116.0).max(160.0),
-                            ),
+                            .desired_width((ui.available_width() - 116.0).max(160.0)),
                     );
                     if self.search_focus {
                         input.request_focus();
@@ -3240,8 +3362,7 @@ impl App {
             .inner_margin(egui::Margin::symmetric(14, 8))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    let (icon_rect, _) =
-                        ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+                    let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
                     theme::paint_icon(ui.painter(), icon_rect, Icon::Search, p.weak);
                     ui.add_space(2.0);
                     let response = ui.add(
@@ -3298,9 +3419,15 @@ impl App {
         let favs = Api::favorite_keys(&self.store.favorite_songs);
         let current = self.player.current().map(|m| m.id);
         let playing = self.is_playing();
-        if let Some(action) =
-            song_list(ui, &mut self.textures, &songs, current, playing, &favs, true)
-        {
+        if let Some(action) = song_list(
+            ui,
+            &mut self.textures,
+            &songs,
+            current,
+            playing,
+            &favs,
+            true,
+        ) {
             match action {
                 SongAction::Play(i) => self.play_list(songs.clone(), i),
                 SongAction::Favorite(i) => {
@@ -3362,9 +3489,15 @@ impl App {
             let favs = Api::favorite_keys(&self.store.favorite_songs);
             let current = self.player.current().map(|m| m.id);
             let playing = self.is_playing();
-            if let Some(action) =
-                song_list(ui, &mut self.textures, &songs, current, playing, &favs, true)
-            {
+            if let Some(action) = song_list(
+                ui,
+                &mut self.textures,
+                &songs,
+                current,
+                playing,
+                &favs,
+                true,
+            ) {
                 match action {
                     SongAction::Play(i) => self.play_list(songs.clone(), i),
                     SongAction::Favorite(i) => {
@@ -3460,9 +3593,11 @@ impl App {
                                 }
                             } else {
                                 ui.label(
-                                    RichText::new("在独立窗口中打开平台官网，登录成功后自动抓取 Cookie")
-                                        .size(13.0)
-                                        .color(p.weak),
+                                    RichText::new(
+                                        "在独立窗口中打开平台官网，登录成功后自动抓取 Cookie",
+                                    )
+                                    .size(13.0)
+                                    .color(p.weak),
                                 );
                                 ui.add_space(12.0);
                                 if theme::accent_button(ui, "打开网页登录").clicked() {
@@ -3473,11 +3608,9 @@ impl App {
                     }
                     "cookie" => {
                         ui.label(
-                            RichText::new(
-                                "在浏览器登录对应平台后，复制完整 Cookie 粘贴到下方。",
-                            )
-                            .size(12.0)
-                            .color(p.weak),
+                            RichText::new("在浏览器登录对应平台后，复制完整 Cookie 粘贴到下方。")
+                                .size(12.0)
+                                .color(p.weak),
                         );
                         ui.add_space(8.0);
                         Frame::new()
@@ -3625,9 +3758,15 @@ impl App {
             let favs = Api::favorite_keys(&self.store.favorite_songs);
             let current = self.player.current().map(|m| m.id);
             let playing = self.is_playing();
-            if let Some(action) =
-                song_list(ui, &mut self.textures, &songs, current, playing, &favs, true)
-            {
+            if let Some(action) = song_list(
+                ui,
+                &mut self.textures,
+                &songs,
+                current,
+                playing,
+                &favs,
+                true,
+            ) {
                 match action {
                     SongAction::Play(i) => self.play_list(songs.clone(), i),
                     SongAction::Favorite(i) => {
@@ -3648,9 +3787,15 @@ impl App {
             let favs = Api::favorite_keys(&self.store.favorite_songs);
             let current = self.player.current().map(|m| m.id);
             let playing = self.is_playing();
-            if let Some(action) =
-                song_list(ui, &mut self.textures, &songs, current, playing, &favs, true)
-            {
+            if let Some(action) = song_list(
+                ui,
+                &mut self.textures,
+                &songs,
+                current,
+                playing,
+                &favs,
+                true,
+            ) {
                 match action {
                     SongAction::Play(i) => self.play_list(songs.clone(), i),
                     SongAction::Favorite(i) => {
@@ -3725,8 +3870,7 @@ impl App {
                         .width(150.0)
                         .selected_text(source_label(&self.store.catalog_source))
                         .show_ui(ui, |ui| {
-                            for (key, label) in
-                                [("wy", "网易云"), ("qq", "QQ音乐"), ("kg", "酷狗")]
+                            for (key, label) in [("wy", "网易云"), ("qq", "QQ音乐"), ("kg", "酷狗")]
                             {
                                 if ui
                                     .selectable_value(
@@ -3777,11 +3921,7 @@ impl App {
                         })
                         .show_ui(ui, |ui| {
                             changed |= ui
-                                .selectable_value(
-                                    &mut self.store.theme,
-                                    "dark".to_string(),
-                                    "深色",
-                                )
+                                .selectable_value(&mut self.store.theme, "dark".to_string(), "深色")
                                 .changed();
                             changed |= ui
                                 .selectable_value(
@@ -3858,7 +3998,11 @@ impl App {
                     .map(|s| {
                         format!(
                             "{} · {} 个脚本 · 超时 {:.0}s",
-                            if s.enabled { "引擎已启用" } else { "引擎未启用" },
+                            if s.enabled {
+                                "引擎已启用"
+                            } else {
+                                "引擎未启用"
+                            },
                             s.scripts,
                             s.timeout_ms as f64 / 1000.0
                         )
@@ -3893,12 +4037,13 @@ impl App {
                     {
                         self.test_lx();
                     }
-                    if ui.small_button(if self.lx_import_open {
-                        "收起导入"
-                    } else {
-                        "导入脚本"
-                    })
-                    .clicked()
+                    if ui
+                        .small_button(if self.lx_import_open {
+                            "收起导入"
+                        } else {
+                            "导入脚本"
+                        })
+                        .clicked()
                     {
                         self.lx_import_open = !self.lx_import_open;
                     }
@@ -3946,7 +4091,11 @@ impl App {
 
             if self.lx_scripts.is_empty() {
                 ui.add_space(8.0);
-                ui.label(RichText::new("还没有可用的音源脚本").size(12.0).color(p.weak));
+                ui.label(
+                    RichText::new("还没有可用的音源脚本")
+                        .size(12.0)
+                        .color(p.weak),
+                );
             } else {
                 ui.add_space(8.0);
                 for script in self.lx_scripts.clone() {
@@ -4140,7 +4289,7 @@ impl App {
             ui.label(theme::title_rich("关于", 16.0).color(p.text));
             ui.add_space(6.0);
             ui.label(
-                RichText::new("QY MUSIC 桌面版 v1.0.51（build 97）")
+                RichText::new("QY MUSIC 桌面版 v1.0.52（build 98）")
                     .size(13.0)
                     .color(p.text),
             );
@@ -4225,7 +4374,11 @@ impl App {
                             self.play_list(songs, 0);
                         }
                         let favorite = self.store.is_favorite_playlist(meta.id);
-                        let label = if favorite { "取消收藏歌单" } else { "收藏歌单" };
+                        let label = if favorite {
+                            "取消收藏歌单"
+                        } else {
+                            "收藏歌单"
+                        };
                         if ui
                             .add(
                                 egui::Button::new(RichText::new(label).size(13.0))
@@ -4259,9 +4412,15 @@ impl App {
                 let favs = Api::favorite_keys(&self.store.favorite_songs);
                 let current = self.player.current().map(|m| m.id);
                 let playing = self.is_playing();
-                if let Some(action) =
-                    song_list(ui, &mut self.textures, &songs, current, playing, &favs, true)
-                {
+                if let Some(action) = song_list(
+                    ui,
+                    &mut self.textures,
+                    &songs,
+                    current,
+                    playing,
+                    &favs,
+                    true,
+                ) {
                     match action {
                         SongAction::Play(i) => self.play_list(songs.clone(), i),
                         SongAction::Favorite(i) => {
@@ -4359,9 +4518,15 @@ impl App {
                 let favs = Api::favorite_keys(&self.store.favorite_songs);
                 let current = self.player.current().map(|m| m.id);
                 let playing = self.is_playing();
-                if let Some(action) =
-                    song_list(ui, &mut self.textures, &songs, current, playing, &favs, true)
-                {
+                if let Some(action) = song_list(
+                    ui,
+                    &mut self.textures,
+                    &songs,
+                    current,
+                    playing,
+                    &favs,
+                    true,
+                ) {
                     match action {
                         SongAction::Play(i) => self.play_list(songs.clone(), i),
                         SongAction::Favorite(i) => {
@@ -4397,7 +4562,10 @@ impl App {
         let remote = self.remote_playback();
         let remote_track = remote.as_ref().and_then(|(track, _, _, _)| track.clone());
         let remote_pos = remote.as_ref().map(|(_, pos, _, _)| *pos).unwrap_or(0.0);
-        let remote_playing = remote.as_ref().map(|(_, _, playing, _)| *playing).unwrap_or(false);
+        let remote_playing = remote
+            .as_ref()
+            .map(|(_, _, playing, _)| *playing)
+            .unwrap_or(false);
         let remote_device = remote.as_ref().map(|(_, _, _, name)| name.clone());
         let is_remote = remote.is_some();
 
@@ -4490,10 +4658,7 @@ impl App {
                                     );
                                 } else {
                                     ui.label(
-                                        RichText::new("未在播放")
-                                            .size(14.5)
-                                            .strong()
-                                            .color(p.text),
+                                        RichText::new("未在播放").size(14.5).strong().color(p.text),
                                     );
                                     ui.add_space(2.0);
                                     ui.label(
@@ -4507,7 +4672,11 @@ impl App {
                                 if !is_remote {
                                     let favorite = self.store.is_favorite(music);
                                     if theme::icon_button(ui, Icon::Heart, 30.0, favorite)
-                                        .on_hover_text(if favorite { "取消收藏" } else { "收藏" })
+                                        .on_hover_text(if favorite {
+                                            "取消收藏"
+                                        } else {
+                                            "收藏"
+                                        })
                                         .clicked()
                                     {
                                         self.toggle_favorite(music);
@@ -4537,7 +4706,8 @@ impl App {
                                 }
                                 let can_play =
                                     is_remote || has_track || !self.player.queue.is_empty();
-                                let shown_playing = if is_remote { remote_playing } else { playing };
+                                let shown_playing =
+                                    if is_remote { remote_playing } else { playing };
                                 if theme::play_button(ui, shown_playing, can_play).clicked() {
                                     if is_remote {
                                         self.send_sync_kind(if remote_playing {
@@ -4581,8 +4751,8 @@ impl App {
                                 if self.sync_joined() {
                                     // 远端进度：拖完把位置发给服务端，由出声设备 seek
                                     if bar.response.drag_stopped() || bar.response.clicked() {
-                                        let target = bar.value.unwrap_or(fraction)
-                                            * total_duration.max(0.0);
+                                        let target =
+                                            bar.value.unwrap_or(fraction) * total_duration.max(0.0);
                                         self.send_sync_command(serde_json::json!({
                                             "type": "seek",
                                             "positionMs": (target * 1000.0) as i64,
@@ -4594,11 +4764,8 @@ impl App {
                                             Some(f * total_duration.max(0.0));
                                     }
                                     if bar.response.drag_stopped() || bar.response.clicked() {
-                                        let target = self
-                                            .player
-                                            .seek_preview
-                                            .take()
-                                            .unwrap_or(shown_pos);
+                                        let target =
+                                            self.player.seek_preview.take().unwrap_or(shown_pos);
                                         self.seek_to(target);
                                     }
                                 }
@@ -4656,8 +4823,7 @@ impl App {
                             self.store.volume = self.player.volume;
                             self.save_store();
                         }
-                        let (rect, _) =
-                            ui.allocate_exact_size(Vec2::splat(22.0), Sense::hover());
+                        let (rect, _) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::hover());
                         theme::paint_icon(ui.painter(), rect, Icon::Volume, p.weak);
                     });
                 });
@@ -4667,9 +4833,28 @@ impl App {
     fn queue_panel(&mut self, ctx: &egui::Context) {
         let p = Palette::from_ctx(ctx);
         let synced = self.sync_joined();
-        let songs = if synced { self.sync.shared_queue.clone() } else { self.player.queue.clone() };
-        let current = if synced { self.sync.snapshot.as_ref().map(|s| s.state.index.max(0) as usize) } else { self.player.index };
-        let playing = if synced { self.sync.snapshot.as_ref().map(|s| s.state.playing).unwrap_or(false) } else { self.is_playing() };
+        let songs = if synced {
+            self.sync.shared_queue.clone()
+        } else {
+            self.player.queue.clone()
+        };
+        let current = if synced {
+            self.sync
+                .snapshot
+                .as_ref()
+                .map(|s| s.state.index.max(0) as usize)
+        } else {
+            self.player.index
+        };
+        let playing = if synced {
+            self.sync
+                .snapshot
+                .as_ref()
+                .map(|s| s.state.playing)
+                .unwrap_or(false)
+        } else {
+            self.is_playing()
+        };
         egui::SidePanel::right("queue")
             .default_width(320.0)
             .frame(
@@ -4800,7 +4985,10 @@ impl App {
                     });
                 });
                 ui.add_space(2.0);
-                let shown_music = remote.as_ref().and_then(|(track, _, _, _)| track.as_ref()).map(SyncTrack::to_music)
+                let shown_music = remote
+                    .as_ref()
+                    .and_then(|(track, _, _, _)| track.as_ref())
+                    .map(SyncTrack::to_music)
                     .or_else(|| self.player.current().cloned());
                 if let Some(music) = shown_music.as_ref() {
                     ui.label(
@@ -4831,8 +5019,12 @@ impl App {
                     });
                     return;
                 }
-                let position = remote.as_ref().map(|(_, position, _, _)| *position)
-                    .unwrap_or_else(|| self.player.status.lock().map(|s| s.position).unwrap_or(0.0));
+                let position = remote
+                    .as_ref()
+                    .map(|(_, position, _, _)| *position)
+                    .unwrap_or_else(|| {
+                        self.player.status.lock().map(|s| s.position).unwrap_or(0.0)
+                    });
                 let current = self
                     .lyric_lines
                     .iter()
@@ -4865,10 +5057,7 @@ impl App {
                                 response = Some(r);
                             });
                             let response = response.unwrap();
-                            if is_current
-                                && self.lyric_scroll_line != Some(current)
-                                && !scrolled
-                            {
+                            if is_current && self.lyric_scroll_line != Some(current) && !scrolled {
                                 response.scroll_to_me(Some(Align::Center));
                                 scrolled = true;
                             }
@@ -4883,8 +5072,13 @@ impl App {
                     self.lyric_scroll_line = Some(current);
                 }
                 if let Some(t) = clicked_at {
-                    if self.sync_joined() { self.send_sync_command(serde_json::json!({"type":"seek", "positionMs":(t*1000.0) as i64})); }
-                    else { self.seek_to(t); }
+                    if self.sync_joined() {
+                        self.send_sync_command(
+                            serde_json::json!({"type":"seek", "positionMs":(t*1000.0) as i64}),
+                        );
+                    } else {
+                        self.seek_to(t);
+                    }
                 }
             });
     }
@@ -5222,8 +5416,7 @@ impl App {
                     })
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            let (dot, _) =
-                                ui.allocate_exact_size(Vec2::splat(6.0), Sense::hover());
+                            let (dot, _) = ui.allocate_exact_size(Vec2::splat(6.0), Sense::hover());
                             ui.painter().circle_filled(
                                 dot.center(),
                                 3.0,
@@ -5252,10 +5445,7 @@ impl eframe::App for App {
 
         let (ended, error) = {
             let mut status = self.player.status.lock().unwrap();
-            (
-                std::mem::take(&mut status.ended),
-                status.error.take(),
-            )
+            (std::mem::take(&mut status.ended), status.error.take())
         };
         if let Some(error) = error {
             sync_diagnostic(&format!("audio: {error}"));
@@ -5355,7 +5545,11 @@ impl App {
                         Color32::WHITE,
                     );
                     ui.add_space(6.0);
-                    ui.label(RichText::new("QY MUSIC").font(theme::display(13.0)).color(p.text));
+                    ui.label(
+                        RichText::new("QY MUSIC")
+                            .font(theme::display(13.0))
+                            .color(p.text),
+                    );
 
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if theme::title_bar_button(ui, Icon::Close, true).clicked() {
@@ -5363,7 +5557,11 @@ impl App {
                         }
                         if theme::title_bar_button(
                             ui,
-                            if maximized { Icon::Restore } else { Icon::Maximize },
+                            if maximized {
+                                Icon::Restore
+                            } else {
+                                Icon::Maximize
+                            },
                             false,
                         )
                         .clicked()
@@ -5386,8 +5584,11 @@ impl App {
                     full.left_top(),
                     egui::pos2(full.right() - buttons_width, full.bottom()),
                 );
-                let drag =
-                    ui.interact(drag_rect, ui.id().with("title_drag"), Sense::click_and_drag());
+                let drag = ui.interact(
+                    drag_rect,
+                    ui.id().with("title_drag"),
+                    Sense::click_and_drag(),
+                );
                 if drag.double_clicked() {
                     cmd = Some(egui::ViewportCommand::Maximized(!maximized));
                 } else if drag.drag_started() {
@@ -5564,13 +5765,7 @@ fn audio_cache_path(music: &Music, info: &PlayInfo) -> PathBuf {
     ))
 }
 
-fn cover_image(
-    ui: &mut egui::Ui,
-    textures: &mut TextureCache,
-    url: &str,
-    size: Vec2,
-    corner: u8,
-) {
+fn cover_image(ui: &mut egui::Ui, textures: &mut TextureCache, url: &str, size: Vec2, corner: u8) {
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let p = Palette::for_ui(ui);
     let texture = textures.get(ui.ctx(), url).map(|t| t.id());
@@ -5589,10 +5784,9 @@ fn playlist_grid(
     let spacing = 16.0;
     let available = ui.available_width();
     let target = 178.0;
-    let cols = (((available + spacing) / (target + spacing)).floor() as usize)
-        .clamp(2, max_cols.max(2));
-    let card_width = ((available - spacing * (cols - 1) as f32) / cols as f32)
-        .clamp(90.0, 208.0);
+    let cols =
+        (((available + spacing) / (target + spacing)).floor() as usize).clamp(2, max_cols.max(2));
+    let card_width = ((available - spacing * (cols - 1) as f32) / cols as f32).clamp(90.0, 208.0);
     let mut clicked = None;
     for row_start in (0..playlists.len()).step_by(cols) {
         ui.horizontal(|ui| {
@@ -5641,7 +5835,11 @@ fn playlist_card(
     theme::paint_cover(ui, cover_rect, 9, texture, &p);
 
     if hovered {
-        painter.rect_filled(cover_rect, egui::CornerRadius::same(9), Color32::from_black_alpha(45));
+        painter.rect_filled(
+            cover_rect,
+            egui::CornerRadius::same(9),
+            Color32::from_black_alpha(45),
+        );
         painter.circle_filled(cover_rect.center(), 22.0, p.accent);
         theme::paint_icon(
             &painter,
@@ -5675,11 +5873,7 @@ fn playlist_card(
     response.clicked()
 }
 
-fn rank_list(
-    ui: &mut egui::Ui,
-    textures: &mut TextureCache,
-    ranks: &[MusicRank],
-) -> Option<usize> {
+fn rank_list(ui: &mut egui::Ui, textures: &mut TextureCache, ranks: &[MusicRank]) -> Option<usize> {
     let p = Palette::for_ui(ui);
     let mut clicked = None;
     for (index, rank) in ranks.iter().enumerate() {
@@ -5696,10 +5890,7 @@ fn rank_list(
         painter.rect_stroke(
             rect,
             egui::CornerRadius::same(14),
-            Stroke::new(
-                1.0_f32,
-                if hovered { p.stroke_strong } else { p.stroke },
-            ),
+            Stroke::new(1.0_f32, if hovered { p.stroke_strong } else { p.stroke }),
             egui::StrokeKind::Inside,
         );
 
@@ -5879,8 +6070,7 @@ fn song_list(
                 egui::pos2(rect.right() - 26.0, rect.center().y),
                 Vec2::splat(28.0),
             );
-            let add_response =
-                ui.interact(add_rect, ui.id().with(("add", index)), Sense::click());
+            let add_response = ui.interact(add_rect, ui.id().with(("add", index)), Sense::click());
             if add_response.hovered() {
                 painter.circle_filled(add_rect.center(), 12.0, p.hover());
             }
@@ -5888,7 +6078,11 @@ fn song_list(
                 &painter,
                 Rect::from_center_size(add_rect.center(), Vec2::splat(15.0)),
                 Icon::Plus,
-                if add_response.hovered() { p.text } else { p.weak },
+                if add_response.hovered() {
+                    p.text
+                } else {
+                    p.weak
+                },
             );
             add_clicked = add_response.clicked();
         }
@@ -5955,7 +6149,11 @@ enum TagAction {
 fn search_tag(ui: &mut egui::Ui, text: &str, color: Color32) -> TagAction {
     let p = Palette::for_ui(ui);
     let font = FontId::proportional(13.0);
-    let text_w = ui.painter().layout_no_wrap(text.to_owned(), font.clone(), color).size().x;
+    let text_w = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), font.clone(), color)
+        .size()
+        .x;
     // 右侧预留 × 的位置（悬停时才画出来，但宽度固定，避免抖动）。
     let width = text_w + 30.0;
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 32.0), Sense::click());

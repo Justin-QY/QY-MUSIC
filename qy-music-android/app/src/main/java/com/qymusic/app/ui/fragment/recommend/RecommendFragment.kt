@@ -13,6 +13,7 @@ import com.drake.brv.utils.dividerSpace
 import com.drake.brv.utils.models
 import com.drake.brv.utils.setup
 import com.drake.engine.utils.dp
+import com.drake.net.Post
 import com.drake.net.Get
 import com.drake.net.cache.CacheMode
 import com.drake.net.utils.scope
@@ -34,6 +35,7 @@ import com.qymusic.app.databinding.FragmentRecommendBinding
 import com.qymusic.app.databinding.ItemListMusicBinding
 import com.qymusic.app.databinding.ItemPlaylistBinding
 import com.qymusic.app.databinding.ItemRankBinding
+import com.qymusic.app.model.PersonalHomeFeed
 import com.qymusic.app.model.MusicModel
 import com.qymusic.app.model.MusicRankMenuItemModel
 import com.qymusic.app.model.MusicRankModel
@@ -72,14 +74,14 @@ class RecommendFragment :
   private var cloudLoadedAt = 0L
   private var cloudJob: Job? = null
 
-  private var cloudSongs: List<MusicModel> = emptyList()
-  private var cloudLists: List<PlayListModel> = emptyList()
+  private var personalFeed: PersonalHomeFeed? = null
+  private var cloudMessage = ""
 
   /** 云端内容加载中 / 请求失败，用于空态提示 */
   private var cloudLoading = false
   private var cloudFailed = false
   private val accountPreferencesListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-    if (key in setOf(SPConfig.NETEASE_COOKIE, SPConfig.QQ_COOKIE, SPConfig.KUGOU_COOKIE, SPConfig.CATALOG_SOURCE)) {
+    if (key in setOf(SPConfig.NETEASE_COOKIE, SPConfig.QQ_COOKIE, SPConfig.KUGOU_COOKIE, SPConfig.CATALOG_SOURCE, SPConfig.PERSONAL_HOME_ENABLED, SPConfig.NETEASE_UID, SPConfig.QQ_UIN, SPConfig.KUGOU_UID)) {
       view?.post { if (view != null) refreshCloudMine() }
     }
   }
@@ -184,6 +186,7 @@ class RecommendFragment :
     binding.homeMode.addOnButtonCheckedListener { _, checkedId, checked ->
       if (checked) {
         showingPersonal = checkedId == R.id.mode_personal
+        cloudPlatform?.let { SPConfig.setPersonalHomeTab(it, userIdOf(it), showingPersonal) }
         renderHomeMode()
       }
     }
@@ -319,7 +322,7 @@ class RecommendFragment :
    * 登录后统一展示系统推荐歌曲 + 推荐歌单，不再展示我喜欢的音乐 / 我的歌单。
    */
   private fun refreshCloudMine(force: Boolean = false) {
-    val platform = currentCloudPlatform()
+    val platform = if (SPConfig.personalHomeEnabled()) currentCloudPlatform() else null
     if (platform == null) {
       cloudJob?.cancel()
       cloudJob = null
@@ -327,8 +330,9 @@ class RecommendFragment :
       cloudIdentity = null
       cloudDataPlatform = null
       cloudLoadedAt = 0L
-      cloudSongs = emptyList()
-      cloudLists = emptyList()
+      personalFeed = null
+      cloudMessage = ""
+      renderPersonalFeed()
       cloudLoading = false
       cloudFailed = false
       cloudRevealed = false
@@ -338,19 +342,21 @@ class RecommendFragment :
     }
 
     // 换了平台或换了账号：先清掉旧内容，避免闪一下上个账号的数据
-    val identity = "$platform:${cookieOf(platform)}"
+    val identity = "$platform:${userIdOf(platform)}:${cookieOf(platform)}"
     if (identity != cloudIdentity) {
+      cloudPlatform = null // 恢复新账号页签时不把状态写进上一个账号。
       cloudJob?.cancel()
       cloudJob = null
       cloudDataPlatform = null
       cloudLoadedAt = 0L
-      cloudSongs = emptyList()
-      cloudLists = emptyList()
+      personalFeed = null
+      cloudMessage = ""
+      renderPersonalFeed()
       cloudLoading = false
       cloudFailed = false
       cloudRevealed = false
-      showingPersonal = true
-      binding.homeMode.check(R.id.mode_personal)
+      showingPersonal = SPConfig.personalHomeTab(platform, userIdOf(platform))
+      binding.homeMode.check(if (showingPersonal) R.id.mode_personal else R.id.mode_discover)
     }
     cloudPlatform = platform
     cloudIdentity = identity
@@ -364,8 +370,7 @@ class RecommendFragment :
     renderHomeMode()
 
     // 先渲染已有内容，切回首页时不用等网络
-    bindCloudSongList(binding.tvCloudSongsTitle, binding.llCloudSongs, cloudSongs)
-    bindCloudPlaylists(cloudLists)
+    renderPersonalFeed()
     updateCloudEmpty()
 
     val fresh = !cloudFailed && platform == cloudDataPlatform &&
@@ -390,15 +395,15 @@ class RecommendFragment :
 
   /** 空态：没有账号内容时给出加载 / 重试提示，避免只显示一行账号名 */
   private fun updateCloudEmpty() {
-    val hasContent = cloudSongs.isNotEmpty() || cloudLists.isNotEmpty()
-    binding.tvCloudEmpty.isVisible = !hasContent
+    val hasContent = personalFeed?.sections?.isNotEmpty() == true
+    binding.tvCloudEmpty.isVisible = !hasContent || cloudMessage.isNotBlank()
     if (hasContent) {
       // 内容第一次到达时淡入，避免整块内容突然弹出
       revealCloudContent()
-      return
     }
     binding.tvCloudEmpty.text = when {
       cloudLoading -> "正在获取云端内容…"
+      cloudMessage.isNotBlank() -> cloudMessage
       cloudFailed -> "云端内容获取失败，点击重试"
       else -> "暂无云端内容，点击重试"
     }
@@ -423,179 +428,86 @@ class RecommendFragment :
     cloudJob?.cancel()
     cloudDataPlatform = platform
     val requestIdentity = cloudIdentity
+    val cookie = cookieOf(platform)
+    val uid = userIdOf(platform)
     cloudJob = viewLifecycleOwner.lifecycleScope.launch {
       try {
-        val cookie = cookieOf(platform)
-        if (cookie.isBlank()) {
-          finishCloudLoad(platform, failed = true)
-          return@launch
+        val url = when (platform) {
+          PlatformLoginActivity.PLATFORM_QQ -> Api.QQ_HOME
+          PlatformLoginActivity.PLATFORM_KUGOU -> Api.KUGOU_HOME
+          else -> Api.NETEASE_HOME
         }
-        val songUrl = when (platform) {
-          PlatformLoginActivity.PLATFORM_QQ -> Api.QQ_RECOMMEND_SONGS
-          PlatformLoginActivity.PLATFORM_KUGOU -> Api.KUGOU_RECOMMEND_SONGS
-          else -> Api.NETEASE_RECOMMEND_SONGS
-        }
-        val playlistUrl = when (platform) {
-          PlatformLoginActivity.PLATFORM_QQ -> Api.QQ_RECOMMEND_PLAYLISTS
-          PlatformLoginActivity.PLATFORM_KUGOU -> Api.KUGOU_RECOMMEND_PLAYLISTS
-          else -> Api.NETEASE_RECOMMEND_PLAYLISTS
-        }
-        val (songData, playlistData) = supervisorScope {
-        val songs = async {
-          Get<List<MusicModel>>(songUrl) {
-            addQuery("cookie", cookie)
-            addQuery("limit", CLOUD_SONG_LIMIT)
-          }.await()
-        }
-        val playlists = async {
-          Get<List<PlayListModel>>(playlistUrl) {
-            addQuery("cookie", cookie)
-            addQuery("limit", CLOUD_PLAYLIST_LIMIT)
-          }.await()
-        }
-        awaitOrNull(songs) to awaitOrNull(playlists)
-        }
-        if (cloudDataPlatform != platform || requestIdentity != cloudIdentity || cookie != cookieOf(platform)) {
-          return@launch
-        }
-        songData?.let {
-          cloudSongs = it
-          bindCloudSongList(binding.tvCloudSongsTitle, binding.llCloudSongs, it)
-        }
-        playlistData?.let {
-          cloudLists = it
-          bindCloudPlaylists(it)
-        }
-        if (songData != null || playlistData != null) {
+        val feed = Post<PersonalHomeFeed>(url) {
+          json("cookie" to cookie, "userId" to uid, "refresh" to true)
+          addHeader("Cache-Control", "no-store")
+        }.await()
+        if (requestIdentity != cloudIdentity || cookie != cookieOf(platform) || uid != userIdOf(platform)) return@launch
+        cloudLoading = false
+        cloudFailed = feed.status !in setOf("ready", "partial")
+        cloudMessage = feed.message
+        if (feed.status == "expired" || feed.userId != 0L && feed.userId != uid) {
+          personalFeed = null
+          cloudMessage = "登录状态已变更，请到云端页重新登录"
+        } else if (feed.userId == uid && feed.sections.isNotEmpty()) {
+          personalFeed = feed
           cloudLoadedAt = System.currentTimeMillis()
         }
-        finishCloudLoad(platform, failed = songData == null || playlistData == null)
+        renderPersonalFeed()
+        updateCloudEmpty()
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
-        // 静默失败：保留已有内容，下拉刷新可重试
-        if (requestIdentity == cloudIdentity) finishCloudLoad(platform, failed = true)
+        if (requestIdentity != cloudIdentity) return@launch
+        cloudLoading = false
+        cloudFailed = true
+        cloudMessage = "个人推荐暂时无法加载，点击重试"
+        updateCloudEmpty()
       }
     }
   }
 
-  /** 结束一次云端加载；切平台后旧请求的结果直接丢弃 */
-  private fun finishCloudLoad(platform: String, failed: Boolean) {
-    if (cloudDataPlatform != platform) {
-      return
-    }
-    cloudLoading = false
-    if (failed) {
-      cloudFailed = true
-    }
-    updateCloudEmpty()
-  }
-
-  /** await 单项数据：失败返回 null，不影响其它内容继续展示 */
-  private suspend fun <T> awaitOrNull(deferred: Deferred<T>): T? = try {
-    deferred.await()
-  } catch (e: CancellationException) {
-    throw e
-  } catch (e: Exception) {
-    null
-  }
-
-  /** 歌曲行：点击从当前歌曲开始连续播放最多 20 首，右侧按钮收藏 / 加入队列 */
-  private fun bindCloudSongList(
-    titleView: TextView,
-    container: LinearLayout,
-    source: List<MusicModel>,
-  ) {
-    val data = source.take(5)
-    titleView.isVisible = data.isNotEmpty()
-    container.removeAllViews()
-    data.forEachIndexed { index, model ->
-      val item = ItemListMusicBinding.inflate(layoutInflater, container, false)
-      item.m = model
-      item.executePendingBindings()
-      item.root.setOnClickListener {
-        val end = minOf(source.size, index + 20)
-        addPlaylist(source.subList(index, end), true)
-      }
-      item.btnFavorite.setOnClickListener { mainViewModel.addOrRemoveFavorite(model) }
-      item.btnAdd.setOnClickListener {
-        addPlay(model, false)
-        toast("${model.name}已添加到播放队列")
-      }
-      container.addView(item.root)
-    }
-  }
-
-  /** 歌单卡片：一行三列，点击进入歌单详情 */
-  private fun bindCloudPlaylists(source: List<PlayListModel>) {
-    val data = source.take(3)
-    binding.tvCloudListsTitle.isVisible = data.isNotEmpty()
+  private fun renderPersonalFeed() {
+    binding.tvCloudSongsTitle.isVisible = false
+    binding.tvCloudListsTitle.isVisible = false
+    binding.llCloudSongs.removeAllViews()
     binding.llCloudLists.removeAllViews()
-    if (data.isEmpty()) {
-      return
-    }
-    val row = LinearLayout(requireContext()).apply {
-      orientation = LinearLayout.HORIZONTAL
-    }
-    data.forEachIndexed { index, model ->
-      val item = ItemPlaylistBinding.inflate(layoutInflater, row, false)
-      item.m = model
-      item.executePendingBindings()
-      item.root.setOnClickListener {
-        navController.navigate(HomeFragmentDirections.actionPlaylistInfo(model))
-      }
-      val params = LinearLayout.LayoutParams(
-        0,
-        ViewGroup.LayoutParams.WRAP_CONTENT,
-        1f
-      )
-      if (index < data.lastIndex) {
-        params.marginEnd = 12.dp
-      }
-      row.addView(item.root, params)
-    }
-    binding.llCloudLists.addView(row)
+    PersonalHomeRenderer(binding.personalSections,
+      play = { addPlaylist(it, true) },
+      openPlaylist = { navController.navigate(HomeFragmentDirections.actionPlaylistInfo(it)) },
+      enqueue = { addPlay(it, false); toast("已添加到播放队列") },
+    ).render(personalFeed)
   }
 
-  /**
-   * 首页个性化推荐跟随「首页曲库」：只有当前曲库对应的平台已登录时才展示。
-   * 曲库是网易云但只登录了 QQ 时，首页仍显示网易云的通用内容，不混入其它账号的推荐。
-   */
+  private fun userIdOf(platform: String): Long = when (platform) {
+    PlatformLoginActivity.PLATFORM_QQ -> SPConfig.qqUin().removePrefix("o").toLongOrNull() ?: 0L
+    PlatformLoginActivity.PLATFORM_KUGOU -> SPConfig.kugouUid()
+    else -> SPConfig.neteaseUid()
+  }
+
   private fun currentCloudPlatform(): String? {
     val platform = when (SPConfig.catalogSource()) {
       SPConfig.SOURCE_QQ -> PlatformLoginActivity.PLATFORM_QQ
       SPConfig.SOURCE_KUGOU -> PlatformLoginActivity.PLATFORM_KUGOU
       else -> PlatformLoginActivity.PLATFORM_NETEASE
     }
-    return platform.takeIf { isCloudLoggedIn(it) }
+    return platform.takeIf { cookieOf(it).isNotBlank() && userIdOf(it) > 0 }
   }
 
-  private fun isCloudLoggedIn(platform: String): Boolean = when (platform) {
-    PlatformLoginActivity.PLATFORM_QQ -> SPConfig.isQqLoggedIn()
-    PlatformLoginActivity.PLATFORM_KUGOU -> SPConfig.isKugouLoggedIn()
-    else -> SPConfig.isNeteaseLoggedIn()
-  }
-
-  private fun platformLabel(platform: String): String = when (platform) {
+  private fun platformLabel(platform: String) = when (platform) {
     PlatformLoginActivity.PLATFORM_QQ -> "QQ音乐"
-    PlatformLoginActivity.PLATFORM_KUGOU -> "酷狗"
+    PlatformLoginActivity.PLATFORM_KUGOU -> "酷狗音乐"
     else -> "网易云"
   }
 
-  private fun nickname(platform: String): String = when (platform) {
+  private fun nickname(platform: String) = when (platform) {
     PlatformLoginActivity.PLATFORM_QQ -> SPConfig.qqNickname()
     PlatformLoginActivity.PLATFORM_KUGOU -> SPConfig.kugouNickname()
     else -> SPConfig.neteaseNickname()
   }
 
-  private fun cookieOf(platform: String): String = when (platform) {
+  private fun cookieOf(platform: String) = when (platform) {
     PlatformLoginActivity.PLATFORM_QQ -> SPConfig.qqCookie()
     PlatformLoginActivity.PLATFORM_KUGOU -> SPConfig.kugouCookie()
     else -> SPConfig.neteaseCookie()
   }
-
-  override fun onSaveInstanceState(outState: Bundle) {
-    super.onSaveInstanceState(outState)
-  }
-
 }

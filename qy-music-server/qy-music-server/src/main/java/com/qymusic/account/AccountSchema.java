@@ -21,6 +21,22 @@ public class AccountSchema {
 
     @PostConstruct
     public void ensureTables() {
+        // 安全功能表创建失败时中止启动，不能带着不可撤销的会话继续提供服务。
+        jdbcTemplate.execute("""
+            CREATE TABLE IF NOT EXISTS account_session (
+              id CHAR(64) PRIMARY KEY, account_id BIGINT NOT NULL,
+              device_id VARCHAR(100) NOT NULL DEFAULT '', device_name VARCHAR(100) NOT NULL DEFAULT '',
+              platform VARCHAR(24) NOT NULL DEFAULT '', revoked TINYINT NOT NULL DEFAULT 0,
+              expires_at BIGINT NOT NULL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+              last_seen DATETIME DEFAULT CURRENT_TIMESTAMP, INDEX idx_account(account_id)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+            """);
+        jdbcTemplate.execute("""
+            CREATE TABLE IF NOT EXISTS account_backup (
+              account_id BIGINT PRIMARY KEY, payload MEDIUMTEXT NOT NULL,
+              version BIGINT NOT NULL DEFAULT 1, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+            """);
         try {
             jdbcTemplate.execute("""
                     CREATE TABLE IF NOT EXISTS `account` (

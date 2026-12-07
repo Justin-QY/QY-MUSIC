@@ -292,9 +292,7 @@ impl ApplicationHandler for LoginWindow {
         self.context = None;
         // WebView2 的子进程退出需要一点时间，稍等后再删临时数据目录。
         for _ in 0..5 {
-            if std::fs::remove_dir_all(&self.data_dir).is_ok()
-                || !self.data_dir.exists()
-            {
+            if std::fs::remove_dir_all(&self.data_dir).is_ok() || !self.data_dir.exists() {
                 break;
             }
             std::thread::sleep(Duration::from_millis(200));
@@ -362,8 +360,8 @@ pub fn start(platform: &str) -> (Receiver<Event>, Sender<()>) {
                 for line in reader.lines() {
                     let Ok(line) = line else { break };
                     if let Some(payload) = line.strip_prefix("COOKIE ") {
-                        if let Ok(bytes) = base64::engine::general_purpose::STANDARD
-                            .decode(payload.trim())
+                        if let Ok(bytes) =
+                            base64::engine::general_purpose::STANDARD.decode(payload.trim())
                         {
                             if let Ok(cookie) = String::from_utf8(bytes) {
                                 if tx

@@ -54,7 +54,9 @@ impl WsConn {
              Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n"
         );
         for (name, value) in headers {
-            if name.contains(['\r', '\n']) || value.contains(['\r', '\n']) { return Err("无效请求头".into()); }
+            if name.contains(['\r', '\n']) || value.contains(['\r', '\n']) {
+                return Err("无效请求头".into());
+            }
             request.push_str(&format!("{name}: {value}\r\n"));
         }
         request.push_str("\r\n");
@@ -66,7 +68,9 @@ impl WsConn {
         let mut buf = Vec::new();
         let mut byte = [0u8; 1];
         loop {
-            let n = stream.read(&mut byte).map_err(|e| format!("读取握手失败：{e}"))?;
+            let n = stream
+                .read(&mut byte)
+                .map_err(|e| format!("读取握手失败：{e}"))?;
             if n == 0 {
                 return Err("握手被中断".to_string());
             }
@@ -83,12 +87,21 @@ impl WsConn {
             let status = head.lines().next().unwrap_or("").to_string();
             return Err(format!("握手被拒绝：{status}"));
         }
-        let accept = head.lines().filter_map(|line| line.split_once(':'))
+        let accept = head
+            .lines()
+            .filter_map(|line| line.split_once(':'))
             .find(|(name, _)| name.eq_ignore_ascii_case("Sec-WebSocket-Accept"))
             .map(|(_, value)| value.trim());
-        let expected = base64(&Sha1::digest(format!("{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11").as_bytes()));
-        if accept != Some(expected.as_str()) { return Err("长连接握手校验失败".into()); }
-        stream.get_ref().set_read_timeout(Some(Duration::from_millis(500))).ok();
+        let expected = base64(&Sha1::digest(
+            format!("{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11").as_bytes(),
+        ));
+        if accept != Some(expected.as_str()) {
+            return Err("长连接握手校验失败".into());
+        }
+        stream
+            .get_ref()
+            .set_read_timeout(Some(Duration::from_millis(500)))
+            .ok();
         Ok(WsConn {
             stream,
             buf: Vec::new(),
@@ -170,11 +183,19 @@ impl WsConn {
             }
 
             let finished = b0 & 0x80 != 0;
-            if b0 & 0x70 != 0 || masked { return Err("无效长连接数据帧".into()); }
+            if b0 & 0x70 != 0 || masked {
+                return Err("无效长连接数据帧".into());
+            }
             match opcode {
                 0x1 => {
-                    if self.fragmented { return Err("消息分片顺序错误".into()); }
-                    if finished { return String::from_utf8(payload).map(Incoming::Text).map_err(|_| "文本编码无效".into()); }
+                    if self.fragmented {
+                        return Err("消息分片顺序错误".into());
+                    }
+                    if finished {
+                        return String::from_utf8(payload)
+                            .map(Incoming::Text)
+                            .map_err(|_| "文本编码无效".into());
+                    }
                     self.fragments = payload;
                     self.fragmented = true;
                 }
@@ -185,7 +206,9 @@ impl WsConn {
                     self.fragments.extend_from_slice(&payload);
                     if finished {
                         self.fragmented = false;
-                        return String::from_utf8(std::mem::take(&mut self.fragments)).map(Incoming::Text).map_err(|_| "文本编码无效".into());
+                        return String::from_utf8(std::mem::take(&mut self.fragments))
+                            .map(Incoming::Text)
+                            .map_err(|_| "文本编码无效".into());
                     }
                 }
                 0x8 => return Ok(Incoming::Closed),

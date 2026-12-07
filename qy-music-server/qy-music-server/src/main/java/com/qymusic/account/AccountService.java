@@ -47,6 +47,7 @@ public class AccountService {
 
     @Resource
     private MailService mailService;
+    @Resource private AccountSessionService sessions;
 
     private final ObjectMapper mapper = new ObjectMapper();
 
@@ -100,6 +101,7 @@ public class AccountService {
         jdbcTemplate.update("UPDATE account SET password_hash=?, email_verified=1 WHERE id=?",
                 PasswordHasher.hash(newPassword), row.id);
         log.info("账号密码已重置 id={}", row.id);
+        sessions.revokeAll(row.id);
     }
 
     public AccountAuthVO login(String email, String password) {
@@ -137,6 +139,7 @@ public class AccountService {
         validatePassword(newPassword);
         jdbcTemplate.update("UPDATE account SET password_hash=? WHERE id=?",
                 PasswordHasher.hash(newPassword), id);
+        sessions.revokeAll(id);
     }
 
     public void deleteAccount(Long id, String password) {
@@ -145,6 +148,8 @@ public class AccountService {
             throw new BusinessException("密码不正确");
         }
         jdbcTemplate.update("DELETE FROM cloud_credential WHERE account_id=?", id);
+        jdbcTemplate.update("DELETE FROM account_backup WHERE account_id=?", id);
+        jdbcTemplate.update("DELETE FROM account_session WHERE account_id=?", id);
         jdbcTemplate.update("DELETE FROM account WHERE id=?", id);
         log.info("账号已注销 id={}", id);
     }
@@ -230,7 +235,9 @@ public class AccountService {
         long ttl = jwtProperties.getUserTtl().toMillis();
         Map<String, Object> claims = new HashMap<>();
         claims.put(JwtClaimsConstant.USER_ID, id);
+        claims.put("sid", java.util.UUID.randomUUID().toString());
         String token = JwtUtil.createJWT(jwtProperties.getUserSecretKey(), ttl, claims);
+        sessions.create(id, token, System.currentTimeMillis() + ttl);
         return new AccountAuthVO(token, System.currentTimeMillis() + ttl, email);
     }
 

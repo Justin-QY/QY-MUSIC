@@ -7,7 +7,7 @@
         android:layout_height="match_parent"
         android:orientation="vertical">
 
-        <com.google.android.material.button.MaterialButtonToggleGroup
+        <com.qymusic.app.widget.GlassSegmentGroup
             android:id="@+id/toggle_source"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -45,7 +45,7 @@
                 android:insetBottom="0dp"
                 android:text="酷狗" />
 
-        </com.google.android.material.button.MaterialButtonToggleGroup>
+        </com.qymusic.app.widget.GlassSegmentGroup>
 
         <com.drake.brv.PageRefreshLayout
             android:id="@+id/page"

@@ -37,7 +37,7 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical">
 
-                <com.google.android.material.button.MaterialButtonToggleGroup
+                <com.qymusic.app.widget.GlassSegmentGroup
                     android:id="@+id/toggle_lyric_size"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -84,7 +84,7 @@
                         android:insetBottom="0dp"
                         android:text="特大" />
 
-                </com.google.android.material.button.MaterialButtonToggleGroup>
+                </com.qymusic.app.widget.GlassSegmentGroup>
 
                 <TextView
                     android:id="@+id/tv_lyric_size_value"

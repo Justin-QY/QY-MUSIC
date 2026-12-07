@@ -38,21 +38,10 @@
 
     </LinearLayout>
 
-    <TextView
-        android:id="@+id/tv_platform_enabled"
+    <com.google.android.material.materialswitch.MaterialSwitch
+        android:id="@+id/switch_platform"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginEnd="6dp"
-        android:text="已启用"
-        android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-        android:textColor="?attr/colorOnSurfaceVariant"
-        android:visibility="gone" />
-
-    <ImageView
-        android:layout_width="20dp"
-        android:layout_height="20dp"
-        android:contentDescription="切换"
-        android:src="@drawable/baseline_chevron_right_24"
-        app:tint="?attr/colorOnSurfaceVariant" />
+        android:layout_marginStart="12dp" />
 
 </LinearLayout>

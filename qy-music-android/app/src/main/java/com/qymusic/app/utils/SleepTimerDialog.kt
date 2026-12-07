@@ -1,119 +1,81 @@
 package com.qymusic.app.utils
 
 import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.os.Handler
+import android.os.Looper
 import android.text.InputType
+import android.view.Gravity
+import android.view.ViewGroup
 import android.widget.EditText
-import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import androidx.core.view.setPadding
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.color.MaterialColors
+import com.qymusic.app.R
 
-/**
- * 定时播放弹窗（睡眠定时）。
- *
- * 设置页入口与首页 / 云端右上角菜单共用这一套交互，避免维护两份：
- * - 未开启时给出 15/30/60/90 分钟预设与自定义分钟数；
- * - 已开启时显示剩余时间，可重新设置或取消。
- */
+/** 统一的睡眠定时面板：单屏选择、实时倒计时、校验失败时不关闭。 */
 object SleepTimerDialog {
-
-  private val PRESETS = intArrayOf(15, 30, 60, 90)
-
-  private val LABELS = arrayOf("15 分钟", "30 分钟", "60 分钟", "90 分钟", "自定义分钟数…")
-
-  /**
-   * 展示定时播放弹窗。
-   *
-   * @param context 需要 Activity 主题上下文，MaterialAlertDialogBuilder 才能拿到正确主题
-   * @param onChanged 定时状态变化（开启 / 取消）后的回调，用于刷新设置页摘要等
-   */
   fun show(context: Context, onChanged: () -> Unit = {}) {
-    if (SleepTimer.isActive()) {
-      MaterialAlertDialogBuilder(context)
-        .setTitle("定时播放")
-        .setMessage("剩余 " + formatRemaining(SleepTimer.remainingMs()) + " 后自动暂停播放。")
-        .setPositiveButton("重新设置") { _, _ -> showPresets(context, onChanged) }
-        .setNeutralButton("取消定时") { _, _ ->
-          SleepTimer.cancel()
-          onChanged()
-          toast(context, "已取消定时播放")
-        }
-        .setNegativeButton("关闭", null)
-        .show()
-      return
+    fun dp(value: Int)=(value*context.resources.displayMetrics.density).toInt()
+    val dialog=BottomSheetDialog(context)
+    val root=LinearLayout(context).apply {
+      orientation=LinearLayout.VERTICAL; setPadding(dp(24)); setBackgroundResource(R.drawable.bg_settings_glass)
     }
-    showPresets(context, onChanged)
-  }
-
-  private fun showPresets(context: Context, onChanged: () -> Unit) {
-    val labels = LABELS
-    var selected = 0
-    MaterialAlertDialogBuilder(context)
-      .setTitle("定时播放")
-      .setSingleChoiceItems(labels, selected) { _, which -> selected = which }
-      .setNegativeButton("取消", null)
-      .setPositiveButton("开始") { _, _ ->
-        if (selected < PRESETS.size) {
-          startTimer(context, onChanged, PRESETS[selected])
-        } else {
-          showCustomMinutes(context, onChanged)
+    val title=TextView(context).apply { text="睡眠定时"; textSize=23f; setTypeface(typeface,1) }
+    val state=TextView(context).apply { textSize=36f; gravity=Gravity.CENTER; setPadding(dp(12)); setTextColor(MaterialColors.getColor(this,androidx.appcompat.R.attr.colorPrimary)) }
+    val help=TextView(context).apply { text="到时暂停当前播放；可随时取消。"; gravity=Gravity.CENTER; textSize=13f }
+    root.addView(title); root.addView(state); root.addView(help)
+    val presets=listOf(15,30,60,90)
+    var selected=30
+    val buttons=mutableListOf<MaterialButton>()
+    val input=EditText(context).apply { hint="自定义时长（1–600 分钟）"; inputType=InputType.TYPE_CLASS_NUMBER; setSingleLine(); setText("30") }
+    fun highlight() { buttons.forEachIndexed { i,b -> b.isChecked=presets[i]==selected } }
+    presets.chunked(2).forEach { pair ->
+      val row=LinearLayout(context).apply { setPadding(0,dp(8),0,0) }
+      pair.forEach { minutes ->
+        val button=MaterialButton(context).apply {
+          text="$minutes 分钟"; isCheckable=true; cornerRadius=dp(18); minHeight=dp(52)
+          setOnClickListener { selected=minutes; input.setText(minutes.toString()); highlight() }
         }
+        buttons.add(button)
+        row.addView(button,LinearLayout.LayoutParams(0,dp(58),1f).apply { marginEnd=dp(6) })
       }
-      .show()
-  }
-
-  private fun showCustomMinutes(context: Context, onChanged: () -> Unit) {
-    val density = context.resources.displayMetrics.density
-    val input = EditText(context).apply {
-      inputType = InputType.TYPE_CLASS_NUMBER
-      hint = "1 - 600 分钟"
-      setSingleLine()
+      root.addView(row)
     }
-    val container = FrameLayout(context).apply {
-      val horizontal = (22 * density).toInt()
-      setPadding(horizontal, (8 * density).toInt(), horizontal, 0)
-      addView(
-        input,
-        FrameLayout.LayoutParams(
-          FrameLayout.LayoutParams.MATCH_PARENT,
-          FrameLayout.LayoutParams.WRAP_CONTENT
-        )
-      )
+    root.addView(input)
+    val start=MaterialButton(context).apply { text=if(SleepTimer.isActive()) "更新定时" else "开始定时"; cornerRadius=dp(24); minHeight=dp(52) }
+    val cancel=MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply { text="取消当前定时"; minHeight=dp(48); isEnabled=SleepTimer.isActive() }
+    root.addView(start); root.addView(cancel)
+    highlight()
+    start.setOnClickListener {
+      val minutes=input.text.toString().toIntOrNull()
+      if(minutes==null || minutes !in 1..600) { input.error="请输入 1–600 分钟"; return@setOnClickListener }
+      SleepTimer.start(minutes); onChanged(); dialog.dismiss()
+      Toast.makeText(context,"$minutes 分钟后暂停播放",Toast.LENGTH_SHORT).show()
     }
-    MaterialAlertDialogBuilder(context)
-      .setTitle("自定义分钟数")
-      .setView(container)
-      .setNegativeButton("取消", null)
-      .setPositiveButton("开始") { _, _ ->
-        val minutes = input.text.toString().trim().toIntOrNull()
-        if (minutes == null || minutes <= 0 || minutes > 600) {
-          toast(context, "请输入 1 - 600 之间的分钟数")
-          return@setPositiveButton
-        }
-        startTimer(context, onChanged, minutes)
-      }
-      .show()
-  }
-
-  private fun startTimer(context: Context, onChanged: () -> Unit, minutes: Int) {
-    SleepTimer.start(minutes)
-    onChanged()
-    toast(context, "已开启定时播放：$minutes 分钟后暂停")
-  }
-
-  /** 小于一小时显示 mm:ss，超过一小时显示 h:mm:ss */
-  fun formatRemaining(ms: Long): String {
-    val totalSeconds = (ms / 1000).coerceAtLeast(0L)
-    val hours = totalSeconds / 3600
-    val minutes = totalSeconds % 3600 / 60
-    val seconds = totalSeconds % 60
-    return if (hours > 0) {
-      String.format("%d:%02d:%02d", hours, minutes, seconds)
-    } else {
-      String.format("%02d:%02d", minutes, seconds)
+    cancel.setOnClickListener { SleepTimer.cancel(); onChanged(); dialog.dismiss() }
+    dialog.setContentView(root)
+    val handler=Handler(Looper.getMainLooper())
+    val tick=object:Runnable { override fun run() {
+      state.text=if(SleepTimer.isActive()) formatRemaining(SleepTimer.remainingMs()) else "今晚安心听"
+      state.textSize=if(SleepTimer.isActive()) 40f else 26f
+      handler.postDelayed(this,1000)
+    } }
+    dialog.setOnDismissListener { handler.removeCallbacks(tick) }
+    dialog.show()
+    dialog.findViewById<android.widget.FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)?.let {
+      it.background=ColorDrawable(Color.TRANSPARENT)
+      com.google.android.material.bottomsheet.BottomSheetBehavior.from(it).state=com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
     }
+    handler.post(tick)
   }
-
-  private fun toast(context: Context, message: String) {
-    Toast.makeText(context.applicationContext, message, Toast.LENGTH_SHORT).show()
+  fun formatRemaining(ms:Long):String {
+    val total=(ms/1000).coerceAtLeast(0)
+    return if(total>=3600) String.format("%d:%02d:%02d",total/3600,total%3600/60,total%60) else String.format("%02d:%02d",total/60,total%60)
   }
 }

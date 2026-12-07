@@ -3,6 +3,9 @@
     <!-- 设置页磨砂玻璃（深色） -->
     <color name="glass_card">#B31B212B</color>
     <color name="glass_stroke">#33FFFFFF</color>
+    <color name="glass_selected">#805B6984</color>
+    <color name="glass_track">#50202A40</color>
+    <color name="glass_menu">#F2232B38</color>
 
     <!-- 云端管理页：深色下的实心卡片与行底色 -->
     <color name="module_card">#FF1B1F27</color>

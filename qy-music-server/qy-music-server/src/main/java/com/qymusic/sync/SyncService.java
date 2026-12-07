@@ -38,6 +38,7 @@ public class SyncService {
 
     @jakarta.annotation.Resource
     private com.qymusic.properties.JwtProperties jwtProperties;
+    @jakarta.annotation.Resource private com.qymusic.account.AccountSessionService accountSessions;
 
     private static final com.fasterxml.jackson.databind.ObjectMapper JSON =
             new com.fasterxml.jackson.databind.ObjectMapper();
@@ -75,7 +76,9 @@ public class SyncService {
             if (userId == null) {
                 throw new IllegalStateException("登录令牌已失效，请重新登录账号");
             }
-            return Long.valueOf(userId.toString());
+            Long accountId = Long.valueOf(userId.toString());
+            accountSessions.authorize(accountId, token, claims);
+            return accountId;
         } catch (IllegalStateException e) {
             throw e;
         } catch (Exception e) {
@@ -203,6 +206,13 @@ public class SyncService {
             sessions.remove(session.getId());
             codeIndex.remove(session.getCode());
         }
+    }
+
+    public synchronized void removeLoginDevice(Long userId, String deviceId) {
+        SyncSession session = sessionsByUser.get(userId);
+        if (session == null || deviceId == null || deviceId.isBlank()) return;
+        SyncDevice device = session.getDevices().get(deviceId);
+        if (device != null) leave(session.getId(), deviceId, device.getToken());
     }
 
     public synchronized SyncSnapshot create(SyncRequest req) {

@@ -140,6 +140,13 @@ object Api {
   const val NETEASE_LIKED = "/netease/user/liked"
   const val NETEASE_RECOMMEND_SONGS = "/netease/user/recommend/songs"
   const val NETEASE_RECOMMEND_PLAYLISTS = "/netease/user/recommend/playlists"
+  const val NETEASE_HOME = "/netease/user/home"
+  const val QQ_HOME = "/qq/user/home"
+  const val KUGOU_HOME = "/kugou/user/home"
+  const val NETEASE_ALBUMS = "/netease/user/albums"
+  const val QQ_ALBUMS = "/qq/user/albums"
+  const val KUGOU_ALBUMS = "/kugou/user/albums"
+  const val ALBUM_DETAIL = "/album/detail"
 
   /** QQ 音乐账号（云端） */
   const val QQ_ACCOUNT = "/qq/user/account"

@@ -687,13 +687,20 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
       }
     }
     // 展开全屏时不再给底栏留位置，否则歌词页底部会露出一条导航栏空白
-    val sheetPadding = if (playerExpanded) 0 else navReserve + navigationBarInset
+    // 面板始终使用同一尺寸，不能在展开完成时改变歌词可用高度。
+    val sheetPadding = 0
     if (sheetPadding != lastSheetPadding) {
       lastSheetPadding = sheetPadding
       binding.bottomBar.updatePadding(bottom = sheetPadding)
     }
-    // 安全区由展开面板自身吸收，背景一直延伸到底部，不再叠一块独立填充条。
-    binding.mainPlayer.updatePadding(bottom = if (playerExpanded) navigationBarInset else 0)
+    // 磨砂背景必须铺到屏幕底部；安全区只留给内容页，否则手势条区域会露出一条纯色底。
+    if (binding.mainPlayer.paddingBottom != 0) binding.mainPlayer.updatePadding(bottom = 0)
+    (binding.vpMusic.layoutParams as? ViewGroup.MarginLayoutParams)?.let { params ->
+      if (params.bottomMargin != navigationBarInset) {
+        params.bottomMargin = navigationBarInset
+        binding.vpMusic.layoutParams = params
+      }
+    }
     val fillHeight = 0
     if (fillHeight != lastFillHeight) {
       lastFillHeight = fillHeight
@@ -721,18 +728,18 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
       binding.bottomNav.animate()
         .alpha(1f)
         .translationY(0f)
-        .setDuration(220)
-        .setInterpolator(android.view.animation.PathInterpolator(0.05f, 0.7f, 0.1f, 1f))
+        .setDuration(140)
+        .setInterpolator(android.view.animation.LinearInterpolator())
         .start()
     } else {
       binding.bottomNav.animate()
         .alpha(0f)
         .translationY(binding.bottomNav.height.toFloat())
-        .setDuration(160)
-        .setInterpolator(android.view.animation.PathInterpolator(0.3f, 0f, 0.8f, 0.15f))
+        .setDuration(100)
+        .setInterpolator(android.view.animation.LinearInterpolator())
         .withEndAction {
           if (!bottomNavVisible || !currentIsModule || playerExpanded) {
-            binding.bottomNav.visibility = View.GONE
+            binding.bottomNav.visibility = View.INVISIBLE
           }
         }
         .start()
@@ -894,6 +901,9 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
       return
     }
     lastCoverPic = pic
+    binding.miniGlass.setArtwork(pic)
+    binding.fullGlass.rounded = false
+    binding.fullGlass.setArtwork(pic)
     Glide.with(this)
       .load(pic)
       .transform(RoundedCorners(8.dp))
@@ -948,6 +958,10 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
     binding.btnPrev.setOnClickListener { onClick(it) }
     binding.btnNext.setOnClickListener { onClick(it) }
     binding.deviceChip.setOnClickListener { onClick(it) }
+    binding.playBar.contentDescription = "打开播放器"
+    binding.playBar.setOnClickListener {
+      bottomBarBehavior.state = BottomSheetBehavior.STATE_EXPANDED
+    }
     // 播放栏要盖在底部导航之上，否则导航会压住播放控件
     bottomBar.elevation = 12.dp.toFloat()
     // 播放栏是 BottomSheet，层级更高；把底栏抬到同一层级以上，
@@ -984,10 +998,14 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
 
     val playerSheetCallback = object : BottomSheetBehavior.BottomSheetCallback() {
       override fun onSlide(view: View, offset: Float) {
+        if (offset > 0f && !playerExpanded) {
+          playerExpanded = true
+          syncBottomNavVisibility()
+        }
         binding.mainPlayer.translationZ = if (offset == 0f) -10f else 10f
         binding.mainPlayer.alpha = offset
         // 展开时轻微放大，收起时缩小，和页面切换的「上浮」手感一致
-        val playerScale = 0.97f + 0.03f * offset
+        val playerScale = 1f
         binding.mainPlayer.scaleX = playerScale
         binding.mainPlayer.scaleY = playerScale
         binding.mainPlayer.visibility = if (offset > 0f) View.VISIBLE else View.INVISIBLE
@@ -1211,6 +1229,10 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
     applyBottomMetrics()
 
     if (state.isVisible) {
+      if (state.isExpanded && !playerExpanded) {
+        playerExpanded = true
+        syncBottomNavVisibility()
+      }
       setFullscreen(state.isExpanded)
       bottomBarBehavior.state =
         if (state.isExpanded) BottomSheetBehavior.STATE_EXPANDED else BottomSheetBehavior.STATE_COLLAPSED

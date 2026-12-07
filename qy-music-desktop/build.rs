@@ -16,9 +16,19 @@ fn main() {
         let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
         let rc = out.join("icon.rc");
         let obj = out.join("icon-resource.o");
-        let rc_text = format!("1 ICON \"{}\"\n", icon.display().to_string().replace('\\', "/"));
+        let rc_text = format!(
+            "1 ICON \"{}\"\n",
+            icon.display().to_string().replace('\\', "/")
+        );
         if std::fs::write(&rc, rc_text).is_ok() {
-            match Command::new("windres").arg(&rc).arg("-O").arg("coff").arg("-o").arg(&obj).status() {
+            match Command::new("windres")
+                .arg(&rc)
+                .arg("-O")
+                .arg("coff")
+                .arg("-o")
+                .arg(&obj)
+                .status()
+            {
                 Ok(status) if status.success() => {
                     println!("cargo:rustc-link-arg={}", obj.display());
                 }

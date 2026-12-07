@@ -7,9 +7,8 @@
 use std::sync::Arc;
 
 use eframe::egui::{
-    self, pos2, vec2, Align2, Color32, CornerRadius, FontData, FontDefinitions, FontFamily,
-    FontId, Frame, Margin, Rect, Response, RichText, Sense, Shadow, Shape, Stroke, StrokeKind,
-    Ui, Vec2,
+    self, pos2, vec2, Align2, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId,
+    Frame, Margin, Rect, Response, RichText, Sense, Shadow, Shape, Stroke, StrokeKind, Ui, Vec2,
 };
 
 pub const ACCENT: Color32 = Color32::from_rgb(232, 44, 58);
@@ -92,12 +91,7 @@ impl Palette {
     }
 
     pub fn accent_alpha(&self, alpha: u8) -> Color32 {
-        Color32::from_rgba_unmultiplied(
-            self.accent.r(),
-            self.accent.g(),
-            self.accent.b(),
-            alpha,
-        )
+        Color32::from_rgba_unmultiplied(self.accent.r(), self.accent.g(), self.accent.b(), alpha)
     }
 }
 
@@ -329,11 +323,7 @@ pub fn section_title(ui: &mut Ui, title: &str) {
         ui.painter()
             .rect_filled(bar, CornerRadius::same(2), p.accent);
         ui.add_space(2.0);
-        ui.label(
-            RichText::new(title)
-                .font(display(17.0))
-                .color(p.text),
-        );
+        ui.label(RichText::new(title).font(display(17.0)).color(p.text));
     });
     ui.add_space(8.0);
 }
@@ -696,13 +686,8 @@ pub fn play_button(ui: &mut Ui, playing: bool, enabled: bool) -> Response {
 /// 实体主按钮（如「播放全部」「登录」）。
 pub fn accent_button(ui: &mut Ui, text: &str) -> Response {
     let p = Palette::for_ui(ui);
-    let galley = ui.fonts(|f| {
-        f.layout_no_wrap(
-            text.to_owned(),
-            FontId::proportional(13.5),
-            Color32::WHITE,
-        )
-    });
+    let galley =
+        ui.fonts(|f| f.layout_no_wrap(text.to_owned(), FontId::proportional(13.5), Color32::WHITE));
     let size = vec2(galley.size().x + 30.0, 32.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let fill = if response.hovered() {
@@ -726,8 +711,11 @@ pub fn toggle(ui: &mut Ui, value: &mut bool) -> bool {
     }
     let on = *value;
     let track = Rect::from_center_size(rect.center(), vec2(40.0, 22.0));
-    ui.painter()
-        .rect_filled(track, CornerRadius::same(11), if on { p.accent } else { p.stroke_strong });
+    ui.painter().rect_filled(
+        track,
+        CornerRadius::same(11),
+        if on { p.accent } else { p.stroke_strong },
+    );
     let knob_x = if on {
         track.right() - 11.0
     } else {

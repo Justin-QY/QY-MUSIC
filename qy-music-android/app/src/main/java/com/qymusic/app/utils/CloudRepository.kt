@@ -1,6 +1,7 @@
 package com.qymusic.app.utils
 
 import com.drake.net.Get
+import com.drake.net.Post
 import com.qymusic.app.config.Api
 import com.qymusic.app.config.SPConfig
 import com.qymusic.app.model.ArtistModel
@@ -70,9 +71,52 @@ object CloudRepository {
         return shared(key) { fetchDaily(url) }.await()
     }
 
+    private data class AlbumEntry(val identity: String, val at: Long, val shelf: com.qymusic.app.model.UserAlbumShelf)
+    private val albumCache = mutableMapOf<String, AlbumEntry>()
+
+    fun cachedAlbums(platform: String): com.qymusic.app.model.UserAlbumShelf? = synchronized(albumCache) {
+        albumCache[platform]?.takeIf { it.identity == albumIdentity(platform) }?.shelf
+    }
+
+    /** 收藏 / 已购专辑：按平台账号隔离缓存，账号变化后旧结果不会回填。 */
+    suspend fun albums(platform: String, force: Boolean = false): com.qymusic.app.model.UserAlbumShelf {
+        val identity = albumIdentity(platform)
+        synchronized(albumCache) {
+            albumCache[platform]?.takeIf { !force && it.identity == identity && android.os.SystemClock.elapsedRealtime() - it.at < 5 * 60_000L }
+                ?.let { return it.shelf }
+        }
+        val cookie = cookieOf(platform)
+        val uid = if (platform == PlatformLoginActivity.PLATFORM_QQ) SPConfig.qqUin().trimStart('o', 'O', '0').toLongOrNull() ?: 0L else uidOf(platform)
+        val path = when (platform) {
+            PlatformLoginActivity.PLATFORM_QQ -> Api.QQ_ALBUMS
+            PlatformLoginActivity.PLATFORM_KUGOU -> Api.KUGOU_ALBUMS
+            else -> Api.NETEASE_ALBUMS
+        }
+        val shelf = kotlinx.coroutines.coroutineScope {
+            Post<com.qymusic.app.model.UserAlbumShelf>(path) {
+                json("cookie" to cookie, "userId" to uid)
+            }.await()
+        }
+        if (identity == albumIdentity(platform) && shelf.status != "expired") synchronized(albumCache) {
+            albumCache[platform] = AlbumEntry(identity, android.os.SystemClock.elapsedRealtime(), shelf)
+        }
+        return shelf
+    }
+
+    suspend fun albumDetail(album: com.qymusic.app.model.UserAlbum): com.qymusic.app.model.UserAlbumDetail =
+        kotlinx.coroutines.coroutineScope {
+            Get<com.qymusic.app.model.UserAlbumDetail>(Api.ALBUM_DETAIL) {
+                addQuery("platform", album.platform)
+                addQuery("id", album.id)
+            }.await()
+        }
+
+    private fun albumIdentity(platform: String) = "$platform:${uidOf(platform)}:${cookieOf(platform).hashCode()}"
+
     /** 退出登录 / 换账号：清缓存并取消还在跑的请求，避免旧账号数据回填 */
     fun clearPlatform(platform: String) {
         CloudDataCache.clearPlatform(platform)
+        synchronized(albumCache) { albumCache.remove(platform) }
         val keys = listOf(
             CloudDataCache.likedKey(platform),
             CloudDataCache.playlistsKey(platform),

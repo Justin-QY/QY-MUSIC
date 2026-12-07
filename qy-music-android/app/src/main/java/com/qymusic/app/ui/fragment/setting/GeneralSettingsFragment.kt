@@ -81,15 +81,10 @@ class GeneralSettingsFragment :
       if (notificationGranted) "通知权限：已开启" else "授予通知权限",
       "自启动管理",
     )
-    MaterialAlertDialogBuilder(context)
-      .setTitle("后台保活")
-      .setMessage(
-        "系统清理后台后音乐会被暂停，重新打开 App 也会重新加载。\n" +
-          "可直接点「一键前往系统设置」允许后台运行，也可以逐项设置："
-      )
-      .setItems(items) { _, which ->
+    com.qymusic.app.widget.GlassDropdown.show(binding.itemKeepAlive, listOf("一键前往系统设置") + items) { which ->
         when (which) {
-          0 -> {
+          0 -> KeepAliveUtils.openBackgroundSettings(requireActivity())
+          1 -> {
             if (batteryGranted) {
               toast("已关闭电池优化")
             } else {
@@ -97,7 +92,7 @@ class GeneralSettingsFragment :
             }
           }
 
-          1 -> {
+          2 -> {
             if (notificationGranted) {
               toast("通知权限已开启")
             } else {
@@ -107,14 +102,9 @@ class GeneralSettingsFragment :
             }
           }
 
-          2 -> KeepAliveUtils.openAutoStartSettings(requireActivity())
+          3 -> KeepAliveUtils.openAutoStartSettings(requireActivity())
         }
-      }
-      .setPositiveButton("一键前往系统设置") { _, _ ->
-        KeepAliveUtils.openBackgroundSettings(requireActivity())
-      }
-      .setNegativeButton("关闭", null)
-      .show()
+    }
   }
 
   override fun initData() {

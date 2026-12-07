@@ -561,7 +561,7 @@ public class KugouCatalogService {
 
     private String songName(JsonNode node) {
         String name = clean(firstNonBlank(node.path("SongName").asText(""),
-                node.path("songname").asText("")));
+                node.path("songname").asText(""), node.path("song_name").asText("")));
         if (!name.isBlank()) {
             return name;
         }

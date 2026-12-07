@@ -14,7 +14,8 @@ object SPConfig {
   /**
    * 是否已同意「用户协议与隐私政策」
    */
-  const val TERMS_AGREED = "terms_agreed"
+  // 协议内容有实质变化时提升版本号，已同意旧版本的用户会再次看到提示。
+  const val TERMS_AGREED = "terms_agreed_v2"
 
   /**
    * 曲库音源：wy=网易云，kg=酷狗概念版，qq=QQ 音乐
@@ -473,16 +474,17 @@ object SPConfig {
     CATALOG_SOURCE put source
   }
 
-  /**
-   * 登录云端平台后是否提示把首页曲库切到该平台（默认开启）。
-   * 开启后只在登录成功且曲库不一致时询问一次，不会自动切换。
-   */
+  /** 两个独立选项：推荐页内容与登录后曲库切换互不替代。旧开关值保留。 */
   const val ASK_SWITCH_CATALOG_ON_LOGIN = "ask_switch_catalog_on_login"
-
-  fun askSwitchCatalogOnLogin(): Boolean = ASK_SWITCH_CATALOG_ON_LOGIN.getRequired(true)
-
-  fun setAskSwitchCatalogOnLogin(enabled: Boolean) {
-    ASK_SWITCH_CATALOG_ON_LOGIN put enabled
+  const val PERSONAL_HOME_ENABLED = "personal_home_enabled"
+  fun personalHomeEnabled(): Boolean = PERSONAL_HOME_ENABLED.getRequired(true)
+  fun setPersonalHomeEnabled(enabled: Boolean) { PERSONAL_HOME_ENABLED put enabled }
+  fun switchCatalogOnLogin(): Boolean = ASK_SWITCH_CATALOG_ON_LOGIN.getRequired(true)
+  fun setSwitchCatalogOnLogin(enabled: Boolean) { ASK_SWITCH_CATALOG_ON_LOGIN put enabled }
+  fun personalHomeTab(platform: String, userId: Long): Boolean =
+    ("home_tab_${platform}_$userId").getRequired(true)
+  fun setPersonalHomeTab(platform: String, userId: Long, personal: Boolean) {
+    ("home_tab_${platform}_$userId") put personal
   }
 
   /** 云端平台 key（netease/qq/kugou）对应的首页曲库 key（wy/qq/kg） */

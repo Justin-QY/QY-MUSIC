@@ -48,6 +48,8 @@ class InterfaceSettingsFragment :
     initThemeToggle()
     initCatalogToggle()
     initAskSwitchToggle()
+    binding.switchPersonalHome.isChecked = SPConfig.personalHomeEnabled()
+    binding.switchPersonalHome.setOnCheckedChangeListener { _, checked -> SPConfig.setPersonalHomeEnabled(checked) }
 
     binding.itemNavManager.setOnClickListener {
       navigateToDestination(R.id.navManagerFragment)
@@ -149,16 +151,16 @@ class InterfaceSettingsFragment :
   private fun initAskSwitchToggle() {
     syncAskSwitchToggle()
     binding.switchAskSwitchCatalog.setOnCheckedChangeListener { _, checked ->
-      if (checked == SPConfig.askSwitchCatalogOnLogin()) {
+      if (checked == SPConfig.switchCatalogOnLogin()) {
         return@setOnCheckedChangeListener
       }
-      SPConfig.setAskSwitchCatalogOnLogin(checked)
+      SPConfig.setSwitchCatalogOnLogin(checked)
       updateAskSwitchHint(checked)
     }
   }
 
   private fun syncAskSwitchToggle() {
-    val enabled = SPConfig.askSwitchCatalogOnLogin()
+    val enabled = SPConfig.switchCatalogOnLogin()
     if (binding.switchAskSwitchCatalog.isChecked != enabled) {
       binding.switchAskSwitchCatalog.isChecked = enabled
     }
@@ -167,9 +169,9 @@ class InterfaceSettingsFragment :
 
   private fun updateAskSwitchHint(enabled: Boolean) {
     binding.tvAskSwitchCatalogHint.text = if (enabled) {
-      "已开启：登录云端平台后提示是否把首页切到该曲库"
+      "已开启：登录成功后，首页曲库自动切到该平台"
     } else {
-      "已关闭：登录云端平台后不提示"
+      "已关闭：登录后保留当前首页曲库"
     }
   }
 
@@ -178,7 +180,7 @@ class InterfaceSettingsFragment :
       if (selected) R.drawable.bg_segment_selected else android.R.color.transparent
     )
     val attr = if (selected) {
-      com.google.android.material.R.attr.colorOnPrimary
+      com.google.android.material.R.attr.colorOnSurface
     } else {
       com.google.android.material.R.attr.colorOnSurfaceVariant
     }

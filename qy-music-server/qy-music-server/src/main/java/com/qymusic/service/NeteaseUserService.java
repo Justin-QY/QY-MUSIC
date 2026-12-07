@@ -182,24 +182,14 @@ public class NeteaseUserService {
             return Result.error("请先登录网易云账号");
         }
         try {
-            // 账号每日推荐接口偶尔会返回 301（登录态风控 / 海外 IP 限制），
-            // 这时回退到公开推荐歌单，保证首页至少能展示内容。
             JsonNode root = netEaseService.recommendPlaylists(cookie, csrfToken(cookie));
             int code = root == null ? -1 : root.path("code").asInt(200);
             if (code != 200) {
-                log.warn("获取每日推荐歌单失败 code={}，回退到公开推荐歌单", code);
-                root = netEaseService.personalizedPlaylists(9);
-                code = root == null ? -1 : root.path("code").asInt(200);
-                if (code != 200) {
-                    log.warn("获取公开推荐歌单失败 code={}", code);
-                    return Result.error("获取每日推荐失败，请稍后重试");
-                }
+                log.warn("获取账号推荐歌单失败 code={}", code);
+                return Result.error("账号推荐暂不可用，请检查网易云登录状态后重试");
             }
-            // 账号接口的数组字段是 recommend，公开接口是 result
+            // 个人接口失败时不得混入公开 result，避免不同账号展示同一份公开内容。
             JsonNode array = root.path("recommend");
-            if (!array.isArray()) {
-                array = root.path("result");
-            }
             List<PlayList> list = new ArrayList<>();
             if (array.isArray()) {
                 for (JsonNode node : array) {
@@ -218,7 +208,7 @@ public class NeteaseUserService {
             log.info("推荐歌单返回 {} 个", list.size());
             return Result.success(list);
         } catch (Exception e) {
-            log.warn("获取每日推荐歌单失败: {}", e.getMessage());
+            log.warn("获取每日推荐歌单失败: {}", e.getClass().getSimpleName());
             return Result.error("获取每日推荐失败，请稍后重试");
         }
     }

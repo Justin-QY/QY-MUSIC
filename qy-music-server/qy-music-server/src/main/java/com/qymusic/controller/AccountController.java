@@ -26,6 +26,9 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.RequestHeader;
+import com.qymusic.account.AccountSessionService;
+import com.qymusic.account.BackupService;
 
 import java.util.List;
 
@@ -46,6 +49,39 @@ public class AccountController {
 
     @Resource
     private SyncService syncService;
+    @Resource private AccountSessionService sessions;
+    @Resource private BackupService backups;
+
+    @GetMapping("/devices") @RequireLogin
+    public Result<List<AccountSessionService.Device>> devices(@RequestHeader("Authorization") String token) {
+        return Result.success(sessions.list(BaseContext.getCurrentId(), token));
+    }
+
+    @PostMapping("/devices/{id}/revoke") @RequireLogin
+    public Result<String> revoke(@PathVariable String id) {
+        Long account = BaseContext.getCurrentId();
+        String device = sessions.revoke(account, id);
+        syncService.removeLoginDevice(account, device);
+        return Result.success("ok");
+    }
+
+    @GetMapping("/backup") @RequireLogin
+    public Result<BackupService.Snapshot> backup(jakarta.servlet.http.HttpServletResponse response) {
+        response.setHeader("Cache-Control", "private, no-store");
+        return Result.success(backups.get(BaseContext.getCurrentId(), true));
+    }
+
+    @GetMapping("/backup/info") @RequireLogin
+    public Result<BackupService.Snapshot> backupInfo() { return Result.success(backups.get(BaseContext.getCurrentId(), false)); }
+
+    @PostMapping("/backup") @RequireLogin
+    @RateLimit(time=60, count=6, limitType=RateLimitType.IP, message="备份过于频繁，请稍后重试")
+    public Result<BackupService.Snapshot> backup(@RequestBody BackupService.Upload upload) {
+        return Result.success(backups.put(BaseContext.getCurrentId(), upload));
+    }
+
+    @PostMapping("/backup/delete") @RequireLogin
+    public Result<String> deleteBackup() { backups.delete(BaseContext.getCurrentId()); return Result.success("ok"); }
 
     @RateLimit(time = 3600, count = 5, limitType = RateLimitType.IP, message = "注册过于频繁，请稍后再试")
     @PostMapping("/register")
@@ -90,13 +126,17 @@ public class AccountController {
     public Result<String> changePassword(@RequestBody ChangePasswordRequest request) {
         accountService.changePassword(BaseContext.getCurrentId(),
                 request.getOldPassword(), request.getNewPassword());
+        syncService.removeUserSessions(BaseContext.getCurrentId());
         return Result.success("ok");
     }
 
     @PostMapping("/logout")
     @RequireLogin
-    @Operation(summary = "退出登录（服务端无状态，仅用于客户端清理）")
-    public Result<String> logout() {
+    @Operation(summary = "退出当前登录会话")
+    public Result<String> logout(@RequestHeader("Authorization") String token) {
+        Long account = BaseContext.getCurrentId();
+        String device = sessions.revoke(account, AccountSessionService.digest(token));
+        syncService.removeLoginDevice(account, device);
         return Result.success("ok");
     }
 
@@ -113,7 +153,8 @@ public class AccountController {
     @GetMapping("/credentials")
     @RequireLogin
     @Operation(summary = "拉取云端平台登录态")
-    public Result<List<CredentialVO>> credentials() {
+    public Result<List<CredentialVO>> credentials(jakarta.servlet.http.HttpServletResponse response) {
+        response.setHeader("Cache-Control", "private, no-store");
         return Result.success(accountService.credentials(BaseContext.getCurrentId()));
     }
 
