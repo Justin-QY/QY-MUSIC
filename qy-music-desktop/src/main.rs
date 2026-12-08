@@ -477,11 +477,10 @@ struct App {
     account_password_visible: bool,
     account_terms_checked: bool,
     account_terms_open: bool,
-    /// 本地随机人机验证：通过后才显示登录 / 注册 / 找回密码表单
+    /// 本地随机人机验证：输入正确后才允许提交当前账户操作
     account_security_code: String,
     account_security_input: String,
     account_security_error: bool,
-    account_security_passed: bool,
     /// 验证码重发倒计时结束时间
     account_code_cooldown: Option<Instant>,
 }
@@ -632,10 +631,9 @@ impl App {
             account_password_visible: false,
             account_terms_checked: false,
             account_terms_open: false,
-            account_security_code: String::new(),
+            account_security_code: new_account_security_code(),
             account_security_input: String::new(),
             account_security_error: false,
-            account_security_passed: false,
             account_code_cooldown: None,
         };
         app.load_home();
@@ -1225,6 +1223,10 @@ impl App {
         let email = self.account_email_input.trim().to_string();
         let password = self.account_password_input.clone();
         let code = self.account_code_input.trim().to_string();
+        if !self.account_security_ready() {
+            self.account_error = Some("请输入正确的安全验证码".to_string());
+            return;
+        }
         if email.is_empty() || password.is_empty() {
             self.account_error = Some("请输入邮箱和密码".to_string());
             return;
@@ -1286,6 +1288,10 @@ impl App {
         let email = self.account_email_input.trim().to_string();
         let code = self.account_code_input.trim().to_string();
         let password = self.account_password_input.clone();
+        if !self.account_security_ready() {
+            self.account_error = Some("请输入正确的安全验证码".to_string());
+            return;
+        }
         if email.is_empty() || password.is_empty() {
             self.account_error = Some("请输入邮箱和新密码".to_string());
             return;
@@ -1313,7 +1319,11 @@ impl App {
         self.account_security_code = new_account_security_code();
         self.account_security_input.clear();
         self.account_security_error = false;
-        self.account_security_passed = false;
+    }
+
+    fn account_security_ready(&self) -> bool {
+        let input = self.account_security_input.trim();
+        input.chars().count() == 6 && input.eq_ignore_ascii_case(&self.account_security_code)
     }
 
     fn account_logout(&mut self) {
@@ -5166,8 +5176,6 @@ impl App {
             .unwrap_or(0);
         let window_title = if logged_in {
             "设备同步"
-        } else if !self.account_security_passed {
-            "安全验证"
         } else {
             match self.account_mode.as_str() {
                 "register" => "账户注册",
@@ -5186,7 +5194,7 @@ impl App {
             // 账户表单保持单列和固定尺寸，三种模式切换时不会伸缩或跳动。
             window = window
                 .title_bar(false)
-                .fixed_size([430.0, 510.0])
+                .fixed_size([430.0, 550.0])
                 .scroll([false, false])
                 .frame(
                     Frame::new()
@@ -5212,11 +5220,7 @@ impl App {
                         theme::paint_icon(
                             ui.painter(),
                             Rect::from_center_size(mark.center(), Vec2::splat(17.0)),
-                            if self.account_security_passed {
-                                Icon::Cloud
-                            } else {
-                                Icon::Lock
-                            },
+                            Icon::Cloud,
                             p.accent,
                         );
                         ui.add_space(5.0);
@@ -5231,21 +5235,6 @@ impl App {
                         return;
                     }
                     ui.add_space(22.0);
-
-                    if !self.account_security_passed {
-                        if account_security_gate(
-                            ui,
-                            &p,
-                            &mut self.account_security_code,
-                            &mut self.account_security_input,
-                            &mut self.account_security_error,
-                        ) {
-                            self.account_security_passed = true;
-                            self.account_security_error = false;
-                            ui.ctx().request_repaint();
-                        }
-                        return;
-                    }
 
                     account_field_label(ui, "邮箱", &p);
                     account_text_field(
@@ -5309,6 +5298,7 @@ impl App {
                                 {
                                     self.account_mode = "reset".to_string();
                                     self.account_error = None;
+                                    self.reset_account_security();
                                 }
                             });
                         }
@@ -5318,6 +5308,15 @@ impl App {
                         ui,
                         &mut self.account_password_input,
                         &mut self.account_password_visible,
+                    );
+                    ui.add_space(12.0);
+
+                    let security_ready = account_security_field(
+                        ui,
+                        &p,
+                        &mut self.account_security_code,
+                        &mut self.account_security_input,
+                        &mut self.account_security_error,
                     );
 
                     if let Some(error) = error {
@@ -5349,7 +5348,8 @@ impl App {
                             .all(|ch| ch.is_ascii_digit());
                     let form_ready = !self.account_email_input.trim().is_empty()
                         && !self.account_password_input.is_empty()
-                        && (self.account_mode == "login" || code_ready);
+                        && (self.account_mode == "login" || code_ready)
+                        && security_ready;
                     if account_primary_button(
                         ui,
                         submit_text,
@@ -5387,6 +5387,7 @@ impl App {
                         {
                             self.account_mode = mode.to_string();
                             self.account_error = None;
+                            self.reset_account_security();
                         }
                     });
                     return;
@@ -5490,9 +5491,7 @@ impl App {
         if !open {
             self.account_terms_open = false;
             if !logged_in {
-                self.account_security_passed = false;
-                self.account_security_input.clear();
-                self.account_security_error = false;
+                self.reset_account_security();
             }
         }
         if do_login {
@@ -5908,24 +5907,13 @@ fn account_code_field(ui: &mut egui::Ui, value: &mut String, hint: &str) -> Resp
         .inner
 }
 
-fn account_security_gate(
+fn account_security_field(
     ui: &mut egui::Ui,
     p: &Palette,
     code: &mut String,
     input: &mut String,
     error: &mut bool,
 ) -> bool {
-    let (challenge, _) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), 124.0), Sense::hover());
-    ui.painter()
-        .rect_filled(challenge, egui::CornerRadius::same(15), p.input);
-    ui.painter().rect_stroke(
-        challenge,
-        egui::CornerRadius::same(15),
-        Stroke::new(1.0_f32, p.stroke),
-        egui::StrokeKind::Inside,
-    );
-
     let seed = code.bytes().fold(0x811C_9DC5_u32, |hash, byte| {
         (hash ^ byte as u32).wrapping_mul(0x0100_0193)
     });
@@ -5937,157 +5925,144 @@ fn account_security_gate(
         value as f32 / u32::MAX as f32
     };
 
-    ui.painter().circle_filled(
-        egui::pos2(challenge.left() + 44.0, challenge.top() + 30.0),
-        34.0,
-        p.accent_alpha(14),
-    );
-    ui.painter().circle_filled(
-        egui::pos2(challenge.right() - 62.0, challenge.bottom() - 25.0),
-        42.0,
-        p.accent_alpha(10),
-    );
+    ui.horizontal(|ui| {
+        let width = ui.available_width();
+        let challenge_width = 154.0_f32.min((width * 0.42).max(132.0));
+        let (challenge, challenge_response) =
+            ui.allocate_exact_size(Vec2::new(challenge_width, 50.0), Sense::click());
+        ui.painter()
+            .rect_filled(challenge, egui::CornerRadius::same(12), p.input);
+        ui.painter().rect_stroke(
+            challenge,
+            egui::CornerRadius::same(12),
+            Stroke::new(
+                1.0_f32,
+                if challenge_response.hovered() {
+                    p.stroke_strong
+                } else {
+                    p.stroke
+                },
+            ),
+            egui::StrokeKind::Inside,
+        );
 
-    for line_index in 0..3 {
-        let phase = random01(10 + line_index) * std::f32::consts::TAU;
-        let amplitude = 5.0 + random01(20 + line_index) * 6.0;
-        let base_y = challenge.top() + 27.0 + line_index as f32 * 34.0;
-        let points = (0..=34)
+        let line_points = (0..=28)
             .map(|step| {
-                let t = step as f32 / 34.0;
+                let t = step as f32 / 28.0;
                 egui::pos2(
-                    challenge.left() + 13.0 + t * (challenge.width() - 26.0),
-                    base_y + (t * std::f32::consts::TAU * 1.45 + phase).sin() * amplitude,
+                    challenge.left() + 8.0 + t * (challenge.width() - 16.0),
+                    challenge.center().y
+                        + (t * std::f32::consts::TAU * 1.35 + random01(10) * std::f32::consts::TAU)
+                            .sin()
+                            * 6.0,
                 )
             })
             .collect();
         ui.painter().add(egui::Shape::line(
-            points,
-            Stroke::new(1.1_f32, p.accent_alpha(48)),
+            line_points,
+            Stroke::new(1.0_f32, p.accent_alpha(38)),
         ));
-    }
 
-    for dot_index in 0..34 {
-        let x =
-            challenge.left() + 10.0 + random01(dot_index * 3 + 100) * (challenge.width() - 20.0);
-        let y =
-            challenge.top() + 10.0 + random01(dot_index * 3 + 101) * (challenge.height() - 20.0);
-        let radius = 0.65 + random01(dot_index * 3 + 102) * 1.35;
-        let color = if dot_index % 4 == 0 {
-            p.accent_alpha(58)
-        } else {
-            p.stroke_strong
-        };
-        ui.painter().circle_filled(egui::pos2(x, y), radius, color);
-    }
-
-    let chars: Vec<char> = code.chars().collect();
-    let step = 40.0;
-    let start_x = challenge.center().x - step * (chars.len().saturating_sub(1) as f32) * 0.5;
-    for (index, ch) in chars.iter().enumerate() {
-        let offset = (random01(200 + index as u32) * 12.0) - 6.0;
-        let font_size = 28.0 + random01(210 + index as u32) * 7.0;
-        let angle = (random01(220 + index as u32) - 0.5) * 0.34;
-        let color = if index % 3 == 1 { p.text } else { p.accent };
-        let family = if index % 2 == 0 {
-            egui::FontFamily::Monospace
-        } else {
-            egui::FontFamily::Name("display".into())
-        };
-        let galley =
+        let chars: Vec<char> = code.chars().collect();
+        let step = (challenge.width() - 31.0) / chars.len().max(1) as f32;
+        let start_x = challenge.left() + 10.0 + step * 0.5;
+        for (index, ch) in chars.iter().enumerate() {
+            let offset = (random01(200 + index as u32) * 7.0) - 3.5;
+            let angle = (random01(220 + index as u32) - 0.5) * 0.22;
+            let color = if index % 3 == 1 { p.text } else { p.accent };
+            let family = if index % 2 == 0 {
+                egui::FontFamily::Monospace
+            } else {
+                egui::FontFamily::Name("display".into())
+            };
+            let galley =
+                ui.painter()
+                    .layout_no_wrap(ch.to_string(), FontId::new(20.0, family), color);
+            let position = egui::pos2(start_x + index as f32 * step, challenge.center().y + offset)
+                - galley.size() * 0.5;
             ui.painter()
-                .layout_no_wrap(ch.to_string(), FontId::new(font_size, family), color);
-        let position = egui::pos2(start_x + index as f32 * step, challenge.center().y + offset)
-            - galley.size() * 0.5;
-        ui.painter()
-            .add(egui::epaint::TextShape::new(position, galley, color).with_angle(angle));
-    }
+                .add(egui::epaint::TextShape::new(position, galley, color).with_angle(angle));
+        }
 
-    let refresh_rect = Rect::from_center_size(
-        egui::pos2(challenge.right() - 25.0, challenge.top() + 24.0),
-        Vec2::splat(32.0),
-    );
-    let refresh = ui.interact(
-        refresh_rect,
-        ui.id().with("account_security_refresh"),
-        Sense::click(),
-    );
-    if refresh.hovered() {
-        ui.painter()
-            .circle_filled(refresh_rect.center(), 15.0, p.card_hover);
-    }
-    theme::paint_icon(
-        ui.painter(),
-        Rect::from_center_size(refresh_rect.center(), Vec2::splat(17.0)),
-        Icon::Refresh,
-        if refresh.hovered() { p.text } else { p.weak },
-    );
-    let refresh = refresh.on_hover_text("换一个验证码");
-    if refresh.clicked() {
-        *code = new_account_security_code();
-        input.clear();
-        *error = false;
-        return false;
-    }
+        theme::paint_icon(
+            ui.painter(),
+            Rect::from_center_size(
+                egui::pos2(challenge.right() - 13.0, challenge.center().y),
+                Vec2::splat(13.0),
+            ),
+            Icon::Refresh,
+            if challenge_response.hovered() {
+                p.text
+            } else {
+                p.weak
+            },
+        );
+        if challenge_response
+            .on_hover_text("看不清？点击换一张")
+            .clicked()
+        {
+            *code = new_account_security_code();
+            input.clear();
+            *error = false;
+        }
 
-    ui.add_space(12.0);
-    account_field_label(ui, "验证码", p);
-    let response = Frame::new()
-        .fill(p.input)
-        .corner_radius(12)
-        .stroke(Stroke::new(1.0_f32, p.stroke))
-        .inner_margin(egui::Margin::symmetric(13, 7))
-        .show(ui, |ui| {
-            ui.set_min_height(25.0);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 9.0;
-                let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
-                theme::paint_icon(
-                    ui.painter(),
-                    Rect::from_center_size(icon_rect.center(), Vec2::splat(16.0)),
-                    Icon::Lock,
-                    p.weak,
-                );
-                ui.add(
-                    egui::TextEdit::singleline(input)
-                        .frame(false)
-                        .hint_text("输入上方验证码")
-                        .char_limit(6)
-                        .font(FontId::proportional(14.0))
-                        .desired_width(f32::INFINITY),
-                )
+        ui.add_space(5.0);
+        let response = Frame::new()
+            .fill(p.input)
+            .corner_radius(12)
+            .stroke(Stroke::new(
+                1.0_f32,
+                if *error {
+                    Color32::from_rgb(220, 90, 90)
+                } else {
+                    p.stroke
+                },
+            ))
+            .inner_margin(egui::Margin::symmetric(12, 7))
+            .show(ui, |ui| {
+                ui.set_min_height(25.0);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
+                    theme::paint_icon(
+                        ui.painter(),
+                        Rect::from_center_size(icon_rect.center(), Vec2::splat(16.0)),
+                        Icon::Lock,
+                        p.weak,
+                    );
+                    ui.add(
+                        egui::TextEdit::singleline(input)
+                            .frame(false)
+                            .hint_text("输入验证码")
+                            .char_limit(6)
+                            .font(FontId::proportional(13.5))
+                            .desired_width(f32::INFINITY),
+                    )
+                })
+                .inner
             })
-            .inner
-        })
-        .inner;
+            .inner;
+        if response.changed() {
+            input.retain(|ch| ch.is_ascii_alphanumeric());
+            input.make_ascii_uppercase();
+            *error = false;
+        }
+    });
 
-    ui.add_space(6.0);
-    let (error_line, _) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), 18.0), Sense::hover());
+    let complete = input.chars().count() == 6;
+    let valid = complete && input.eq_ignore_ascii_case(code);
+    if complete && !valid {
+        *error = true;
+    }
     if *error {
-        ui.painter().text(
-            egui::pos2(error_line.left() + 2.0, error_line.center().y),
-            Align2::LEFT_CENTER,
-            "验证码错误",
-            FontId::proportional(11.5),
-            Color32::from_rgb(220, 90, 90),
+        ui.add_space(3.0);
+        ui.label(
+            RichText::new("验证码不正确")
+                .size(11.0)
+                .color(Color32::from_rgb(220, 90, 90)),
         );
     }
-
-    ui.add_space(8.0);
-    let ready = input.trim().chars().count() == 6;
-    let enter = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-    let submitted = account_primary_button(ui, "继续", ready) || ready && enter;
-    if submitted {
-        if input.trim().eq_ignore_ascii_case(code) {
-            input.clear();
-            return true;
-        }
-        *error = true;
-        input.clear();
-        *code = new_account_security_code();
-    }
-    false
+    valid
 }
 
 fn account_password_field(ui: &mut egui::Ui, value: &mut String, visible: &mut bool) -> Response {

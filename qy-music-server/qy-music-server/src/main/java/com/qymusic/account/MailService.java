@@ -47,15 +47,20 @@ public class MailService {
     /**
      * 发送邮箱验证码。
      *
-     * @param purpose register=注册验证码，reset=找回密码验证码
+     * @param purpose register=注册验证码，reset=找回密码验证码，delete=注销账号验证码
      */
     public void sendVerificationCode(String email, String code, String purpose) {
         if (!enabled()) {
             throw new BusinessException("邮件服务未配置，请联系管理员");
         }
         boolean register = "register".equals(purpose);
-        String subject = register ? "QY MUSIC 注册验证码" : "QY MUSIC 找回密码验证码";
-        String action = register ? "注册 QY MUSIC 账号" : "重置 QY MUSIC 账号密码";
+        boolean delete = "delete".equals(purpose);
+        String subject = register
+                ? "QY MUSIC 注册验证码"
+                : delete ? "QY MUSIC 注销账号验证码" : "QY MUSIC 找回密码验证码";
+        String action = register
+                ? "注册 QY MUSIC 账号"
+                : delete ? "注销 QY MUSIC 账号" : "重置 QY MUSIC 账号密码";
         String html = """
                 <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#1f1f1f">
                   <h2 style="margin:0 0 12px">%s</h2>

@@ -11,6 +11,8 @@ import com.qymusic.app.config.SPConfig
  * - 用 updatedAt 判断云端和本地谁更新，避免旧数据覆盖新登录。
  */
 object CredentialSync {
+  private val PLATFORMS = listOf("wy", "qq", "kg")
+
   fun localCredentials(): List<CredentialDto> = listOf(
     CredentialDto(platform="wy", cookie=SPConfig.neteaseCookie(), uid=SPConfig.neteaseUid().toString(), nickname=SPConfig.neteaseNickname(), avatar=SPConfig.neteaseAvatar()),
     CredentialDto(platform="qq", cookie=SPConfig.qqCookie(), uid=SPConfig.qqUin(), nickname=SPConfig.qqNickname(), avatar=SPConfig.qqAvatar()),
@@ -20,8 +22,15 @@ object CredentialSync {
   suspend fun backupNow() {
     val token = SPConfig.accountToken()
     check(token.isNotBlank()) { "请先登录 QY 账号" }
-    for (dto in localCredentials()) {
+    val local = localCredentials().associateBy { it.platform }
+    for (platform in PLATFORMS) {
       check(token == SPConfig.accountToken()) { "账号已变更，请重试" }
+      val dto = local[platform]
+      if (dto == null) {
+        AccountRepository.deleteCredential(platform, token)
+        if (token == SPConfig.accountToken()) SPConfig.setCredentialUpdatedAt(platform, 0)
+        continue
+      }
       val saved = AccountRepository.putCredential(dto.platform,dto.cookie,dto.uid,dto.nickname,dto.avatar,token)
       if (token == SPConfig.accountToken()) SPConfig.setCredentialUpdatedAt(dto.platform,saved.updatedAt ?: 0)
     }
@@ -30,8 +39,19 @@ object CredentialSync {
   /** 手动恢复的列表已由用户预览；操作过程中换账号就停止写入。 */
   fun restoreNow(list: List<CredentialDto>, token: String) {
     check(token.isNotBlank() && token == SPConfig.accountToken()) { "账号已变更，请重试" }
+    restoreLocal(list)
+  }
+
+  /**
+   * 用备份中的完整平台登录集合替换本机状态。
+   * applying 确保恢复过程中不会把刚导入的数据反向上传到云端。
+   */
+  fun restoreLocal(list: List<CredentialDto>) {
     applying = true
     try {
+      SPConfig.clearNeteaseLogin()
+      SPConfig.clearQqLogin()
+      SPConfig.clearKugouLogin()
       for (dto in list) {
         if (dto.cookie.isBlank()) continue
         when (dto.platform) {
@@ -40,6 +60,9 @@ object CredentialSync {
           "kg" -> SPConfig.saveKugouLogin(dto.cookie,dto.uid.toLongOrNull() ?: 0,dto.nickname,dto.avatar)
         }
         SPConfig.setCredentialUpdatedAt(dto.platform,dto.updatedAt ?: 0)
+      }
+      PLATFORMS.filter { platform -> list.none { it.platform == platform } }.forEach {
+        SPConfig.setCredentialUpdatedAt(it, 0)
       }
     } finally { applying = false }
   }

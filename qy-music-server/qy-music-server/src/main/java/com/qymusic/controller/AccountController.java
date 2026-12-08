@@ -7,6 +7,7 @@ import com.qymusic.account.AccountService;
 import com.qymusic.account.ChangePasswordRequest;
 import com.qymusic.account.CredentialRequest;
 import com.qymusic.account.CredentialVO;
+import com.qymusic.account.DeleteAccountRequest;
 import com.qymusic.account.RegisterRequest;
 import com.qymusic.account.ResetPasswordRequest;
 import com.qymusic.account.SendCodeRequest;
@@ -92,7 +93,7 @@ public class AccountController {
 
     @RateLimit(time = 60, count = 3, limitType = RateLimitType.IP, message = "验证码发送过于频繁，请稍后再试")
     @PostMapping("/send-code")
-    @Operation(summary = "发送邮箱验证码（register=注册，reset=找回密码）")
+    @Operation(summary = "发送邮箱验证码（register=注册，reset=找回密码，delete=注销）")
     public Result<String> sendCode(@RequestBody SendCodeRequest request) {
         accountService.sendCode(request.getEmail(), request.getPurpose());
         return Result.success("ok");
@@ -142,10 +143,15 @@ public class AccountController {
 
     @PostMapping("/delete")
     @RequireLogin
-    @Operation(summary = "注销账号（同时删除云端登录态与同步会话）")
-    public Result<String> delete(@RequestBody AccountAuthRequest request) {
+    @Operation(summary = "注销账号（密码 + 邮箱验证码 + 协议确认）")
+    public Result<String> delete(@RequestBody DeleteAccountRequest request) {
         Long id = BaseContext.getCurrentId();
-        accountService.deleteAccount(id, request.getPassword());
+        accountService.deleteAccount(
+                id,
+                request.getPassword(),
+                request.getCode(),
+                request.isAcceptedTerms(),
+                request.isAcceptedDisclaimer());
         syncService.removeUserSessions(id);
         return Result.success("ok");
     }

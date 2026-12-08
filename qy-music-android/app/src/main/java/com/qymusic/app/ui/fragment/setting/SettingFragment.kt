@@ -20,8 +20,6 @@ import com.qymusic.app.base.BaseMusicAppbarFragment
 import com.qymusic.app.config.SPConfig
 import com.qymusic.app.databinding.FragmentSettingBinding
 import com.qymusic.app.enums.MusicBridge
-import com.qymusic.app.sync.SyncRepository
-import com.qymusic.app.sync.SyncSnapshot
 import com.qymusic.app.sync.SyncUi
 import com.qymusic.app.ui.dialog.AccountSheet
 import com.qymusic.app.utils.AppUpdater
@@ -98,16 +96,8 @@ class SettingFragment : BaseMusicAppbarFragment<FragmentSettingBinding>(R.layout
             "当前 ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · 点击检查"
         }
 
-        val snapshot = SyncRepository.snapshot.value
-        binding.tvDeviceSyncState.text = when {
-            !SPConfig.isAccountLoggedIn() -> "未登录账号"
-            snapshot == null -> "已登录 · 正在连接同步"
-            snapshot.state.activeDeviceId == SyncRepository.deviceId -> "已登录 · 本机正在出声"
-            else -> {
-                val active = snapshot.devices.firstOrNull { it.active }?.name ?: "无"
-                "已登录 · 正在由「$active」出声"
-            }
-        }
+        binding.tvDeviceSyncState.text =
+            if (SPConfig.isAccountLoggedIn()) "已登录" else "未登录账号"
     }
 
     // ------------------------------------------------------------------ 关于

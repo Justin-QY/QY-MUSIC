@@ -56,7 +56,7 @@ public class AccountService {
     /**
      * 发送邮箱验证码。
      *
-     * @param purpose register=注册，reset=找回密码
+     * @param purpose register=注册，reset=找回密码，delete=注销
      */
     public void sendCode(String email, String purpose) {
         String normalized = normalizeEmail(email);
@@ -66,6 +66,9 @@ public class AccountService {
             throw new BusinessException("该邮箱已注册，请直接登录");
         }
         if ("reset".equals(p) && !exists) {
+            throw new BusinessException("该邮箱还没有注册");
+        }
+        if ("delete".equals(p) && !exists) {
             throw new BusinessException("该邮箱还没有注册");
         }
         String code = verificationCodeService.issue(normalized, p);
@@ -142,11 +145,20 @@ public class AccountService {
         sessions.revokeAll(id);
     }
 
-    public void deleteAccount(Long id, String password) {
+    public void deleteAccount(
+            Long id,
+            String password,
+            String code,
+            boolean acceptedTerms,
+            boolean acceptedDisclaimer) {
         AccountRow row = requireRow(id);
+        if (!acceptedTerms || !acceptedDisclaimer) {
+            throw new BusinessException("请先同意用户协议、隐私政策和免责声明");
+        }
         if (!PasswordHasher.verify(password, row.passwordHash)) {
             throw new BusinessException("密码不正确");
         }
+        verificationCodeService.verify(row.email, "delete", code);
         jdbcTemplate.update("DELETE FROM cloud_credential WHERE account_id=?", id);
         jdbcTemplate.update("DELETE FROM account_backup WHERE account_id=?", id);
         jdbcTemplate.update("DELETE FROM account_session WHERE account_id=?", id);
@@ -306,7 +318,7 @@ public class AccountService {
 
     private String normalizePurpose(String purpose) {
         String value = purpose == null ? "" : purpose.trim().toLowerCase(Locale.ROOT);
-        if (!"register".equals(value) && !"reset".equals(value)) {
+        if (!"register".equals(value) && !"reset".equals(value) && !"delete".equals(value)) {
             throw new BusinessException("不支持的验证码类型");
         }
         return value;

@@ -58,7 +58,7 @@
         </LinearLayout>
 
         <com.google.android.material.button.MaterialButton
-          android:id="@+id/item_account"
+          android:id="@+id/btn_account_action"
           style="@style/Widget.Material3.Button.TextButton"
           android:layout_width="wrap_content"
           android:layout_height="44dp"
@@ -84,6 +84,75 @@
       <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:minHeight="72dp"
+        android:orientation="horizontal"
+        android:paddingStart="16dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="10dp">
+
+        <LinearLayout
+          android:layout_width="0dp"
+          android:layout_height="wrap_content"
+          android:layout_weight="1"
+          android:orientation="vertical">
+
+          <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="本地数据"
+            android:textAppearance="@style/TextAppearance.Material3.TitleMedium" />
+
+          <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="脚本、音源密钥与平台登录"
+            android:textAppearance="@style/TextAppearance.Material3.BodySmall"
+            android:textColor="?attr/colorOnSurfaceVariant" />
+
+        </LinearLayout>
+
+        <com.google.android.material.button.MaterialButton
+          android:id="@+id/btn_export"
+          style="@style/Widget.Material3.Button.TextButton"
+          android:layout_width="wrap_content"
+          android:layout_height="44dp"
+          android:minWidth="0dp"
+          android:paddingStart="9dp"
+          android:paddingEnd="9dp"
+          android:text="导出" />
+
+        <com.google.android.material.button.MaterialButton
+          android:id="@+id/btn_import"
+          style="@style/Widget.Material3.Button.TextButton"
+          android:layout_width="wrap_content"
+          android:layout_height="44dp"
+          android:minWidth="0dp"
+          android:paddingStart="9dp"
+          android:paddingEnd="9dp"
+          android:text="导入" />
+
+      </LinearLayout>
+
+    </com.google.android.material.card.MaterialCardView>
+
+    <com.google.android.material.card.MaterialCardView
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:layout_marginTop="14dp"
+      app:cardBackgroundColor="@color/glass_card"
+      app:cardCornerRadius="20dp"
+      app:cardElevation="0dp"
+      app:strokeColor="@color/glass_stroke"
+      app:strokeWidth="1dp">
+
+      <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
         android:orientation="vertical"
         android:paddingStart="16dp"
         android:paddingEnd="8dp">
@@ -92,10 +161,10 @@
           android:layout_width="match_parent"
           android:layout_height="wrap_content"
           android:gravity="center_vertical"
-          android:minHeight="66dp"
+          android:minHeight="72dp"
           android:orientation="horizontal"
-          android:paddingTop="8dp"
-          android:paddingBottom="8dp">
+          android:paddingTop="10dp"
+          android:paddingBottom="10dp">
 
           <LinearLayout
             android:layout_width="0dp"
@@ -106,77 +175,17 @@
             <TextView
               android:layout_width="match_parent"
               android:layout_height="wrap_content"
-              android:text="脚本与密钥"
+              android:text="云端数据"
               android:textAppearance="@style/TextAppearance.Material3.TitleMedium" />
 
             <TextView
+              android:id="@+id/tv_cloud_state"
               android:layout_width="match_parent"
               android:layout_height="wrap_content"
-              android:layout_marginTop="1dp"
+              android:layout_marginTop="2dp"
               android:ellipsize="end"
               android:maxLines="1"
-              android:text="保存为文件 / 从文件恢复"
-              android:textAppearance="@style/TextAppearance.Material3.BodySmall"
-              android:textColor="?attr/colorOnSurfaceVariant" />
-
-          </LinearLayout>
-
-          <com.google.android.material.button.MaterialButton
-            android:id="@+id/btn_export"
-            style="@style/Widget.Material3.Button.TextButton"
-            android:layout_width="wrap_content"
-            android:layout_height="44dp"
-            android:minWidth="0dp"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
-            android:text="导出" />
-
-          <com.google.android.material.button.MaterialButton
-            android:id="@+id/btn_import"
-            style="@style/Widget.Material3.Button.TextButton"
-            android:layout_width="wrap_content"
-            android:layout_height="44dp"
-            android:minWidth="0dp"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
-            android:text="导入" />
-
-        </LinearLayout>
-
-        <View
-          android:layout_width="match_parent"
-          android:layout_height="1dp"
-          android:layout_marginEnd="8dp"
-          android:background="@color/module_stroke" />
-
-        <LinearLayout
-          android:layout_width="match_parent"
-          android:layout_height="wrap_content"
-          android:gravity="center_vertical"
-          android:minHeight="66dp"
-          android:orientation="horizontal"
-          android:paddingTop="8dp"
-          android:paddingBottom="8dp">
-
-          <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical">
-
-            <TextView
-              android:layout_width="match_parent"
-              android:layout_height="wrap_content"
-              android:text="云端副本"
-              android:textAppearance="@style/TextAppearance.Material3.TitleMedium" />
-
-            <TextView
-              android:layout_width="match_parent"
-              android:layout_height="wrap_content"
-              android:layout_marginTop="1dp"
-              android:ellipsize="end"
-              android:maxLines="1"
-              android:text="上传到账号 / 恢复到本机"
+              android:text="登录 QY 账号后可用"
               android:textAppearance="@style/TextAppearance.Material3.BodySmall"
               android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -187,53 +196,35 @@
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="wrap_content"
             android:layout_height="44dp"
+            android:enabled="false"
             android:minWidth="0dp"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
+            android:paddingStart="9dp"
+            android:paddingEnd="9dp"
             android:text="上传" />
 
           <com.google.android.material.button.MaterialButton
-            android:id="@+id/btn_cloud_restore"
+            android:id="@+id/btn_cloud_load"
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="wrap_content"
             android:layout_height="44dp"
+            android:enabled="false"
             android:minWidth="0dp"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
-            android:text="恢复" />
+            android:paddingStart="9dp"
+            android:paddingEnd="9dp"
+            android:text="加载" />
 
         </LinearLayout>
-
-        <View
-          android:layout_width="match_parent"
-          android:layout_height="1dp"
-          android:layout_marginEnd="8dp"
-          android:background="@color/module_stroke" />
-
-        <com.google.android.material.button.MaterialButton
-          android:id="@+id/btn_cloud_delete"
-          style="@style/Widget.Material3.Button.TextButton"
-          android:layout_width="wrap_content"
-          android:layout_height="42dp"
-          android:layout_gravity="end"
-          android:layout_marginTop="4dp"
-          android:layout_marginBottom="4dp"
-          android:minWidth="0dp"
-          android:paddingStart="14dp"
-          android:paddingEnd="14dp"
-          android:text="删除云端副本"
-          android:textColor="@color/qy_danger"
-          app:backgroundTint="@color/qy_danger_soft"
-          app:cornerRadius="14dp" />
 
       </LinearLayout>
 
     </com.google.android.material.card.MaterialCardView>
 
     <com.google.android.material.card.MaterialCardView
+      android:id="@+id/group_device_management"
       android:layout_width="match_parent"
       android:layout_height="wrap_content"
       android:layout_marginTop="14dp"
+      android:visibility="gone"
       app:cardBackgroundColor="@color/glass_card"
       app:cardCornerRadius="20dp"
       app:cardElevation="0dp"
@@ -265,129 +256,86 @@
             <TextView
               android:layout_width="match_parent"
               android:layout_height="wrap_content"
-              android:text="平台登录"
+              android:text="设备管理"
               android:textAppearance="@style/TextAppearance.Material3.TitleMedium" />
 
             <TextView
               android:layout_width="match_parent"
               android:layout_height="wrap_content"
-              android:layout_marginTop="1dp"
+              android:layout_marginTop="2dp"
               android:ellipsize="end"
               android:maxLines="1"
-              android:text="网易云 · QQ音乐 · 酷狗"
+              android:text="查看并远程退出"
               android:textAppearance="@style/TextAppearance.Material3.BodySmall"
               android:textColor="?attr/colorOnSurfaceVariant" />
 
           </LinearLayout>
 
           <com.google.android.material.button.MaterialButton
-            android:id="@+id/btn_cookie_upload"
+            android:id="@+id/btn_devices"
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="wrap_content"
             android:layout_height="44dp"
             android:minWidth="0dp"
-            android:paddingStart="9dp"
-            android:paddingEnd="9dp"
-            android:text="上传" />
-
-          <com.google.android.material.button.MaterialButton
-            android:id="@+id/btn_cookie_restore"
-            style="@style/Widget.Material3.Button.TextButton"
-            android:layout_width="wrap_content"
-            android:layout_height="44dp"
-            android:minWidth="0dp"
-            android:paddingStart="9dp"
-            android:paddingEnd="9dp"
-            android:text="同步" />
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:text="管理" />
 
         </LinearLayout>
-
-        <LinearLayout
-          android:id="@+id/group_device_management"
-          android:layout_width="match_parent"
-          android:layout_height="wrap_content"
-          android:orientation="vertical">
-
-          <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:layout_marginEnd="8dp"
-            android:background="@color/module_stroke" />
-
-          <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:minHeight="66dp"
-            android:orientation="horizontal"
-            android:paddingTop="8dp"
-            android:paddingBottom="8dp">
-
-            <LinearLayout
-              android:layout_width="0dp"
-              android:layout_height="wrap_content"
-              android:layout_weight="1"
-              android:orientation="vertical">
-
-              <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="设备管理"
-                android:textAppearance="@style/TextAppearance.Material3.TitleMedium" />
-
-              <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="1dp"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:text="查看并远程退出"
-                android:textAppearance="@style/TextAppearance.Material3.BodySmall"
-                android:textColor="?attr/colorOnSurfaceVariant" />
-
-            </LinearLayout>
-
-            <com.google.android.material.button.MaterialButton
-              android:id="@+id/btn_devices"
-              style="@style/Widget.Material3.Button.TextButton"
-              android:layout_width="wrap_content"
-              android:layout_height="44dp"
-              android:minWidth="0dp"
-              android:paddingStart="14dp"
-              android:paddingEnd="14dp"
-              android:text="管理" />
-
-          </LinearLayout>
-        </LinearLayout>
-
-        <com.google.android.material.button.MaterialButton
-          android:id="@+id/item_logout"
-          style="@style/Widget.Material3.Button.TextButton"
-          android:layout_width="wrap_content"
-          android:layout_height="42dp"
-          android:layout_gravity="end"
-          android:layout_marginTop="4dp"
-          android:layout_marginBottom="4dp"
-          android:minWidth="0dp"
-          android:paddingStart="14dp"
-          android:paddingEnd="14dp"
-          android:text="退出当前账号"
-          android:textColor="@color/qy_danger"
-          app:backgroundTint="@color/qy_danger_soft"
-          app:cornerRadius="14dp" />
 
       </LinearLayout>
 
     </com.google.android.material.card.MaterialCardView>
 
-    <TextView
-      android:id="@+id/tv_backup_status"
+    <com.google.android.material.card.MaterialCardView
+      android:id="@+id/group_delete_account"
       android:layout_width="match_parent"
       android:layout_height="wrap_content"
-      android:layout_marginTop="12dp"
-      android:accessibilityLiveRegion="polite"
-      android:textAppearance="@style/TextAppearance.Material3.BodySmall"
-      android:textColor="?attr/colorOnSurfaceVariant" />
+      android:layout_marginTop="14dp"
+      android:clickable="true"
+      android:focusable="true"
+      android:foreground="?attr/selectableItemBackground"
+      android:visibility="gone"
+      app:cardBackgroundColor="@color/glass_card"
+      app:cardCornerRadius="20dp"
+      app:cardElevation="0dp"
+      app:strokeColor="@color/qy_danger_soft"
+      app:strokeWidth="1dp">
+
+      <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="64dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp">
+
+        <ImageView
+          android:layout_width="22dp"
+          android:layout_height="22dp"
+          android:contentDescription="注销账号"
+          android:src="@drawable/baseline_delete_outline_24"
+          app:tint="@color/qy_danger" />
+
+        <TextView
+          android:layout_width="0dp"
+          android:layout_height="wrap_content"
+          android:layout_marginStart="12dp"
+          android:layout_weight="1"
+          android:text="注销账号"
+          android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
+          android:textColor="@color/qy_danger" />
+
+        <ImageView
+          android:layout_width="20dp"
+          android:layout_height="20dp"
+          android:contentDescription="进入"
+          android:src="@drawable/baseline_chevron_right_24"
+          app:tint="@color/qy_danger" />
+
+      </LinearLayout>
+
+    </com.google.android.material.card.MaterialCardView>
 
   </LinearLayout>
 

@@ -59,8 +59,16 @@ object AccountRepository {
     logoutLocal()
   }
 
-  suspend fun deleteAccount(password: String) {
-    post<String>("$PATH/delete", listOf("password" to password))
+  suspend fun deleteAccount(password: String, code: String) {
+    post<String>(
+      "$PATH/delete",
+      listOf(
+        "password" to password,
+        "code" to code,
+        "acceptedTerms" to true,
+        "acceptedDisclaimer" to true,
+      ),
+    )
     logoutLocal()
   }
 

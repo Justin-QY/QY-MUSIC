@@ -234,6 +234,7 @@ object SyncPlayback {
 
     val expected = state.positionMs +
       if (state.playing) (snapshot.serverTime - state.updatedAt).coerceAtLeast(0L) else 0L
+    val suppressInitialAutoplay = lastCommandVersion < 0L
 
     applyingRemote = true
     try {
@@ -267,7 +268,12 @@ object SyncPlayback {
       p.seekTo(expected)
     }
 
-    if (state.playing) {
+    if (state.playing && suppressInitialAutoplay) {
+      // 冷启动只恢复队列和进度，不续播上次的“正在播放”状态。
+      // 后续真正由其他设备下发的播放命令仍会正常执行。
+      if (p.playWhenReady) p.pause()
+      Log.i(TAG, "冷启动恢复为暂停，忽略历史播放状态")
+    } else if (state.playing) {
       if (p.playbackState == Player.STATE_IDLE) {
         Log.i(TAG, "播放器处于 IDLE，先 prepare")
         p.prepare()

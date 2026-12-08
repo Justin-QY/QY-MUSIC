@@ -298,13 +298,11 @@ public class MusicService extends MediaSessionService implements Player.Listener
         } finally {
             restoringState = false;
         }
-        // 上次是「在播」状态（进程被系统清理 / 服务被重建）：接着播，
-        // 否则用户切几次后台回来就变成暂停，感觉像歌被吃掉了。
-        if (snapshot.getPlaying()) {
-            mExoPlayer.play();
-        }
+        // 无论上次是否正在播放，都只恢复队列和进度，不主动发声。
+        // 用户点击播放后再由 startPlayback() 执行 prepare()/play()。
+        mExoPlayer.pause();
         Log.i(TAG, "已恢复上次播放: " + items.size() + " 首, index=" + index
-                + ", position=" + position + ", playing=" + snapshot.getPlaying());
+                + ", position=" + position + ", restoredPaused=true");
     }
 
     @Override
