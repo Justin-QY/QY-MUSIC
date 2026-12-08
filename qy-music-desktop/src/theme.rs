@@ -348,6 +348,11 @@ pub enum Icon {
     Lyrics,
     /// 跨设备：显示器 + 手机
     Device,
+    Mail,
+    Lock,
+    Refresh,
+    Eye,
+    EyeOff,
     Close,
     Plus,
     /// 标题栏：最小化
@@ -524,9 +529,64 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color3
                 StrokeKind::Middle,
             );
         }
+        Icon::Mail => {
+            painter.rect_stroke(
+                Rect::from_min_max(pt(-0.31, -0.20), pt(0.31, 0.22)),
+                CornerRadius::same(2),
+                stroke,
+                StrokeKind::Middle,
+            );
+            painter.line_segment([pt(-0.27, -0.15), pt(0.0, 0.06)], stroke);
+            painter.line_segment([pt(0.0, 0.06), pt(0.27, -0.15)], stroke);
+        }
+        Icon::Lock => {
+            painter.rect_stroke(
+                Rect::from_min_max(pt(-0.25, 0.0), pt(0.25, 0.30)),
+                CornerRadius::same(3),
+                stroke,
+                StrokeKind::Middle,
+            );
+            let mut shackle = Vec::new();
+            for i in 0..=16 {
+                let a = std::f32::consts::PI + std::f32::consts::PI * i as f32 / 16.0;
+                shackle.push(pt(0.18 * a.cos(), -0.02 + 0.18 * a.sin()));
+            }
+            painter.add(Shape::line(shackle, stroke));
+        }
+        Icon::Refresh => {
+            let mut arc = Vec::new();
+            for i in 0..=22 {
+                let a = -1.1 + std::f32::consts::TAU * 0.76 * i as f32 / 22.0;
+                arc.push(pt(0.26 * a.cos(), 0.26 * a.sin()));
+            }
+            painter.add(Shape::line(arc.clone(), stroke));
+            let tip = arc[arc.len() - 1];
+            painter.line_segment([tip, pos2(tip.x - 0.14 * s, tip.y - 0.02 * s)], stroke);
+            painter.line_segment([tip, pos2(tip.x - 0.02 * s, tip.y + 0.14 * s)], stroke);
+        }
         Icon::Close => {
             painter.line_segment([pt(-0.18, -0.18), pt(0.18, 0.18)], stroke);
             painter.line_segment([pt(0.18, -0.18), pt(-0.18, 0.18)], stroke);
+        }
+        Icon::Eye | Icon::EyeOff => {
+            let eye = vec![
+                pt(-0.28, 0.0),
+                pt(-0.20, -0.10),
+                pt(-0.08, -0.16),
+                pt(0.08, -0.16),
+                pt(0.20, -0.10),
+                pt(0.28, 0.0),
+                pt(0.20, 0.10),
+                pt(0.08, 0.16),
+                pt(-0.08, 0.16),
+                pt(-0.20, 0.10),
+                pt(-0.28, 0.0),
+            ];
+            painter.add(Shape::line(eye, stroke));
+            painter.circle_filled(c, s * 0.075, color);
+            if matches!(icon, Icon::EyeOff) {
+                painter.line_segment([pt(-0.24, 0.22), pt(0.24, -0.22)], stroke);
+            }
         }
         Icon::Plus => {
             painter.line_segment([pt(-0.20, 0.0), pt(0.20, 0.0)], stroke);

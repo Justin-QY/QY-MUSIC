@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.QYMusic.Splash" parent="@style/Theme.QYMusic">
+        <item name="android:windowSplashScreenBackground">#F3F5FF</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/qy_splash_system_icon</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@android:color/transparent</item>
+        <item name="android:windowSplashScreenAnimationDuration">240</item>
+        <item name="android:windowBackground">@drawable/bg_splash</item>
+    </style>
+</resources>

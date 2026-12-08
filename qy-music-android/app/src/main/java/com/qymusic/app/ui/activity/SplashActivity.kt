@@ -3,13 +3,11 @@ package com.qymusic.app.ui.activity
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
-import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import com.drake.net.Get
-import com.qymusic.app.BuildConfig
 import com.qymusic.app.QYMusicApplication
 import com.qymusic.app.R
 import com.qymusic.app.config.Api
@@ -80,9 +78,6 @@ class SplashActivity : AppCompatActivity() {
       }
     })
 
-    findViewById<TextView>(R.id.tv_version).text =
-      "v${BuildConfig.VERSION_NAME} · www.qyder.com"
-
     // 图标轻微淡入放大，避免画面突然出现
     findViewById<View>(R.id.img_logo).apply {
       alpha = 0f
@@ -107,12 +102,9 @@ class SplashActivity : AppCompatActivity() {
         runCatching { CloudPrefetch.prefetch() }
       }
 
-      val ready = warmUp.await() != null
+      warmUp.await()
       minStay.await()
       cacheWarm.await()
-
-      findViewById<TextView>(R.id.tv_status).text =
-        if (ready) "即将进入" else "网络较慢，正在进入…"
 
       if (!isFinishing && !isDestroyed) {
         enterMain()

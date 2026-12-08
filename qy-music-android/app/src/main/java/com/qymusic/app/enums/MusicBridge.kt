@@ -8,7 +8,6 @@ package com.qymusic.app.enums
  */
 enum class MusicBridge(val level: String, val displayName: String) {
   MP3_128K("128kmp3", "128k"),
-  MP3_192K("192kmp3", "192k"),
   MP3_320K("320kmp3", "320k"),
   FLAC_2000K("2000kflac", "无损 FLAC"),
   HIRES("hiresflac", "Hi-Res 24bit FLAC");

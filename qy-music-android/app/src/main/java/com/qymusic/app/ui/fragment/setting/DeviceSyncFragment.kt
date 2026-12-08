@@ -29,7 +29,7 @@ class DeviceSyncFragment : BaseMusicAppbarFragment<FragmentDeviceSyncBinding>(R.
     exportBytes = null
     if (uri != null && bytes != null) runTask {
       withContext(Dispatchers.IO) { requireContext().contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("文件无法写入") }
-      "本地备份已导出"
+      "脚本与密钥已导出"
     }
   }
   private val importFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -50,8 +50,7 @@ class DeviceSyncFragment : BaseMusicAppbarFragment<FragmentDeviceSyncBinding>(R.
     baseContentBinding.appbar.setBackgroundColor(Color.TRANSPARENT)
     baseContentBinding.toolbar.setBackgroundColor(Color.TRANSPARENT)
     binding.itemAccount.setOnClickListener { if (SPConfig.isAccountLoggedIn()) showAccountMenu() else AccountSheet.show(this) }
-    binding.btnPassword.setOnClickListener { changePassword() }
-    binding.itemLogout.setOnClickListener { confirm("退出当前账号", "将断开本机同步并清除本机平台登录状态。云端备份会保留。") { runTask { AccountRepository.logout(); render(); "已退出当前账号" } } }
+    binding.itemLogout.setOnClickListener { confirmDanger("退出当前账号", "将断开本机同步并清除本机平台登录状态。云端备份会保留。", "退出") { runTask { AccountRepository.logout(); render(); "已退出当前账号" } } }
     binding.btnExport.setOnClickListener { passwordDialog("设置备份密码", true) { password -> runTask {
       val payload = BackupRepository.snapshot(requireContext())
       exportBytes = withContext(Dispatchers.IO) { BackupRepository.encrypt(payload,password.toCharArray()) }
@@ -63,8 +62,8 @@ class DeviceSyncFragment : BaseMusicAppbarFragment<FragmentDeviceSyncBinding>(R.
       val token = SPConfig.accountToken()
       val payload = BackupRepository.snapshot(requireContext())
       val existing = BackupRepository.info()
-      confirm("备份到服务器", "${payload.scripts.size} 个脚本，自定义密钥${if (payload.thirdPartyKey.isBlank()) "未设置" else "已设置"}。将替换当前账号的云端备份。") {
-        runTask { sameAccount(token); BackupRepository.upload(payload,existing.version); "云端备份完成" }
+      confirm("上传云端副本", "${payload.scripts.size} 个脚本，自定义密钥${if (payload.thirdPartyKey.isBlank()) "未设置" else "已设置"}。将替换当前账号的云端副本。") {
+        runTask { sameAccount(token); BackupRepository.upload(payload,existing.version); "云端副本已上传" }
       }
       "请确认备份内容"
     } } }
@@ -72,17 +71,17 @@ class DeviceSyncFragment : BaseMusicAppbarFragment<FragmentDeviceSyncBinding>(R.
       val token = SPConfig.accountToken()
       val snapshot = BackupRepository.download()
       sameAccount(token)
-      val payload = snapshot.payload ?: error("云端还没有脚本备份")
+      val payload = snapshot.payload ?: error("账号中还没有脚本与密钥备份")
       confirmRestore(payload, token)
       "云端备份读取完成"
     } } }
-    binding.btnCloudDelete.setOnClickListener { requireLogin { confirm("删除云端备份", "仅删除当前账号的脚本和自定义密钥备份，本机配置与平台登录状态保留。") { runTask { BackupRepository.delete(); "云端备份已删除" } } } }
+    binding.btnCloudDelete.setOnClickListener { requireLogin { confirmDanger("删除云端副本", "仅删除当前账号中的脚本和自定义密钥副本，本机文件、配置与平台登录状态保留。", "删除") { runTask { BackupRepository.delete(); "云端副本已删除" } } } }
     binding.btnCookieUpload.setOnClickListener { requireLogin {
       val token = SPConfig.accountToken()
       val list = CredentialSync.localCredentials()
       if (list.isEmpty()) { toast("本机还没有已登录的平台"); return@requireLogin }
-      confirm("备份平台登录状态", list.joinToString("\n") { "${SPConfig.platformLabel(it.platform)} · ${it.nickname}" } + "\n将更新这些平台的云端登录状态。") {
-        runTask { sameAccount(token); CredentialSync.backupNow(); "平台登录状态备份完成" }
+      confirm("上传平台登录", list.joinToString("\n") { "${SPConfig.platformLabel(it.platform)} · ${it.nickname}" } + "\n将更新这些平台的云端登录状态。") {
+        runTask { sameAccount(token); CredentialSync.backupNow(); "平台登录已上传" }
       }
     } }
     binding.btnCookieRestore.setOnClickListener { requireLogin { runTask {
@@ -90,7 +89,7 @@ class DeviceSyncFragment : BaseMusicAppbarFragment<FragmentDeviceSyncBinding>(R.
       val list = AccountRepository.credentials().filter { it.cookie.isNotBlank() }
       sameAccount(token)
       check(list.isNotEmpty()) { "云端没有平台登录状态" }
-      confirm("恢复平台登录状态", list.joinToString("\n") { "${SPConfig.platformLabel(it.platform)} · ${it.nickname}" } + "\n将替换这些平台的本机登录状态；失效时需重新登录。") {
+      confirm("同步平台登录", list.joinToString("\n") { "${SPConfig.platformLabel(it.platform)} · ${it.nickname}" } + "\n将替换这些平台的本机登录状态；失效时需重新登录。") {
         runTask { sameAccount(token); CredentialSync.restoreNow(list,token); "已同步到本机，请在云端页检查登录状态" }
       }
       "已读取云端平台列表"
@@ -104,19 +103,37 @@ class DeviceSyncFragment : BaseMusicAppbarFragment<FragmentDeviceSyncBinding>(R.
   private fun render() {
     if (view == null) return
     val loggedIn = SPConfig.isAccountLoggedIn()
-    binding.tvAccountTitle.text = if (loggedIn) SPConfig.accountEmail() else "尚未登录 QY 账号"
-    binding.itemAccount.text = if (loggedIn) "管理账号" else "登录 / 注册"
-    binding.btnPassword.isVisible = loggedIn
+    binding.tvAccountTitle.text = if (loggedIn) SPConfig.accountEmail() else "尚未登录"
+    binding.itemAccount.text = if (loggedIn) "账号设置" else "登录 / 注册"
+    binding.groupDeviceManagement.isVisible = loggedIn
     binding.itemLogout.isVisible = loggedIn
   }
   private fun requireLogin(action: () -> Unit) { if (SPConfig.isAccountLoggedIn()) action() else AccountSheet.show(this) }
   private fun sameAccount(token: String) { check(token.isNotBlank() && token == SPConfig.accountToken()) { "账号已变更，请重试" } }
   private fun confirm(title: String, message: String, action: () -> Unit) {
-    MaterialAlertDialogBuilder(requireContext()).setTitle(title).setMessage(message).setNegativeButton("取消",null).setPositiveButton("确认") { _,_ -> action() }.show()
+    showConfirm(title, message, "确认", false, action)
+  }
+  private fun confirmDanger(title: String, message: String, positiveText: String, action: () -> Unit) {
+    showConfirm(title, message, positiveText, true, action)
+  }
+  private fun showConfirm(title: String, message: String, positiveText: String, danger: Boolean, action: () -> Unit) {
+    val dialog = MaterialAlertDialogBuilder(requireContext())
+      .setTitle(title)
+      .setMessage(message)
+      .setNegativeButton("取消", null)
+      .setPositiveButton(positiveText, null)
+      .create()
+    dialog.setOnShowListener {
+      dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).apply {
+        if (danger) setTextColor(Color.parseColor("#B3261E"))
+        setOnClickListener { dialog.dismiss(); action() }
+      }
+    }
+    dialog.show()
   }
   private fun confirmRestore(payload: BackupPayload, token: String? = null) {
-    confirm("恢复备份", "备份含 ${payload.scripts.size} 个脚本，自定义密钥${if (payload.thirdPartyKey.isBlank()) "未设置" else "已设置"}。将替换本机脚本与自定义密钥，建议先导出当前配置。") {
-      runTask { token?.let { sameAccount(it) }; BackupRepository.restore(requireContext(),payload); "备份已恢复到本机" }
+    confirm("恢复脚本与密钥", "备份含 ${payload.scripts.size} 个脚本，自定义密钥${if (payload.thirdPartyKey.isBlank()) "未设置" else "已设置"}。将替换本机脚本与自定义密钥，建议先导出当前配置。") {
+      runTask { token?.let { sameAccount(it) }; BackupRepository.restore(requireContext(),payload); "脚本与密钥已恢复到本机" }
     }
   }
   private fun runTask(action: suspend () -> String) {
@@ -174,7 +191,7 @@ class DeviceSyncFragment : BaseMusicAppbarFragment<FragmentDeviceSyncBinding>(R.
     val labels=devices.map { "${it.name.ifBlank { "未命名设备" }}${if(it.current) " · 本机" else ""}\n${it.platform} · ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it.lastSeen))}" }.toTypedArray()
     com.qymusic.app.widget.GlassDropdown.show(binding.btnDevices, labels.toList()) { index ->
       val device=devices[index]
-      confirm("退出这台设备", "${device.name.ifBlank { "未命名设备" }} 将失去账号访问权限及播放控制权限。") { runTask {
+      confirmDanger("退出这台设备", "${device.name.ifBlank { "未命名设备" }} 将失去账号访问权限及播放控制权限。", "退出") { runTask {
         sameAccount(token); BackupRepository.revoke(device.id)
         if(device.current) AccountRepository.logoutLocal()
         "已退出所选设备"

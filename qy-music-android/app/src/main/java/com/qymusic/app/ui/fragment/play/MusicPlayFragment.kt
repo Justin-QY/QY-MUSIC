@@ -321,7 +321,10 @@ class MusicPlayFragment :
       val labels = MusicBridge.displayNames()
       var currentBridge = MusicBridge.getBridgeForLevel(SPConfig.currentBridge())
       val hasLossless = mainViewModel.musicModel.value.hasLossless
-      if (currentBridge == MusicBridge.FLAC_2000K && !hasLossless) {
+      if (
+        (currentBridge == MusicBridge.FLAC_2000K || currentBridge == MusicBridge.HIRES) &&
+          !hasLossless
+      ) {
         currentBridge = MusicBridge.MP3_320K
       }
       val currentItem = MusicBridge.entries.indexOf(currentBridge)
@@ -336,7 +339,10 @@ class MusicPlayFragment :
       val labels = MusicBridge.displayNames()
       var currentBridgeLevel = MusicBridge.getBridgeForLevel(SPConfig.currentBridge())
       val hasLossless = mainViewModel.musicModel.value.hasLossless
-      if (currentBridgeLevel == MusicBridge.FLAC_2000K && !hasLossless) {
+      if (
+        (currentBridgeLevel == MusicBridge.FLAC_2000K || currentBridgeLevel == MusicBridge.HIRES) &&
+          !hasLossless
+      ) {
         currentBridgeLevel = MusicBridge.MP3_320K
       }
       val currentItem = MusicBridge.entries.indexOf(currentBridgeLevel)

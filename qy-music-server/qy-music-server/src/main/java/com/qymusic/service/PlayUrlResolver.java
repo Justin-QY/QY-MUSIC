@@ -467,7 +467,10 @@ public class PlayUrlResolver {
     private List<String> lxBridges(String bridge) {
         String b = bridge == null ? "" : bridge.toLowerCase();
         List<String> list = new ArrayList<>();
-        if (b.contains("flac") || b.contains("2000")) {
+        if (b.contains("hires") || b.contains("flac24")) {
+            list.add("hiresflac");
+        }
+        if (b.contains("flac") || b.contains("2000") || b.contains("hires")) {
             list.add("2000kflac");
         } else if (b.contains("320")) {
             list.add("320kmp3");
@@ -552,6 +555,9 @@ public class PlayUrlResolver {
      */
     private String lxQuality(String bridge) {
         String b = bridge == null ? "" : bridge.toLowerCase();
+        if (b.contains("hires") || b.contains("flac24")) {
+            return "flac24bit";
+        }
         if (b.contains("flac")) {
             return "flac";
         }
@@ -747,7 +753,7 @@ public class PlayUrlResolver {
     private Set<Integer> bitrateChain(String bridge) {
         Set<Integer> chain = new LinkedHashSet<>();
         String b = bridge == null ? "" : bridge.toLowerCase();
-        if (b.contains("flac") || b.contains("2000")) {
+        if (b.contains("flac") || b.contains("2000") || b.contains("hires")) {
             chain.add(999);
         } else if (b.contains("320")) {
             chain.add(320);
@@ -763,6 +769,9 @@ public class PlayUrlResolver {
 
     private Integer parseBitrate(String bridge) {
         String b = bridge == null ? "" : bridge.toLowerCase();
+        if (b.contains("hires") || b.contains("flac24")) {
+            return 4000;
+        }
         if (b.contains("flac") || b.contains("2000")) {
             return 2000;
         }

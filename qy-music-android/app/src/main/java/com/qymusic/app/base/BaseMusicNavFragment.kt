@@ -351,7 +351,10 @@ abstract class BaseMusicNavFragment<V : ViewDataBinding>(@LayoutRes contentLayou
   private suspend fun getPlayInfo(musicModel: MusicModel) = coroutineScope {
     // 播放任务前先取消
     var currentBridge = effectiveBridge()
-    if (currentBridge == MusicBridge.FLAC_2000K.level && !musicModel.hasLossless) {
+    if (
+      (currentBridge == MusicBridge.FLAC_2000K.level || currentBridge == MusicBridge.HIRES.level) &&
+        !musicModel.hasLossless
+    ) {
       // 如果当前选择的是无损音质，但是音频不支持无损，强制使用下一等级音质
       currentBridge = MusicBridge.MP3_320K.level
     }

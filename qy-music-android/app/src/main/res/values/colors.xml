@@ -14,6 +14,8 @@
     <color name="glass_selected">#CCFFFFFF</color>
     <color name="glass_track">#408A9ABF</color>
     <color name="glass_menu">#F2F7F9FF</color>
+    <color name="qy_danger">#FFB3261E</color>
+    <color name="qy_danger_soft">#FFF9E6E4</color>
 
     <!-- 云端管理页：实心浅色卡片，不使用玻璃拟态 -->
     <color name="module_card">#FFFFFFFF</color>

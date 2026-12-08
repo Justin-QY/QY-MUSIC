@@ -54,9 +54,6 @@ class SettingFragment : BaseMusicAppbarFragment<FragmentSettingBinding>(R.layout
         binding.itemManageSource.setOnClickListener {
             navigateToDestination(R.id.sourceFragment)
         }
-        binding.itemStorageManager.setOnClickListener {
-            navigateToDestination(R.id.storageManagerFragment)
-        }
         binding.itemDeviceSync.setOnClickListener { navigateToDestination(R.id.deviceSyncFragment) }
 
         binding.itemGeneralSettings.setOnClickListener {

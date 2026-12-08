@@ -391,6 +391,7 @@ impl Api {
         key: &str,
     ) -> Result<String, String> {
         let level = match bridge {
+            "hiresflac" => "hires",
             "2000kflac" => "lossless",
             "320kmp3" | "192kmp3" => "exhigh",
             _ => "standard",

@@ -851,6 +851,8 @@ public class MusicService extends MediaSessionService implements Player.Listener
                 return "standard";
             }
             switch (bridge) {
+                case "hiresflac":
+                    return "hires";
                 case "2000kflac":
                     return "lossless";
                 case "320kmp3":

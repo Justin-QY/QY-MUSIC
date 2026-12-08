@@ -16,10 +16,11 @@
 
         <ImageView
             android:id="@+id/img_logo"
-            android:layout_width="96dp"
-            android:layout_height="96dp"
+            android:layout_width="180dp"
+            android:layout_height="180dp"
             android:contentDescription="QY MUSIC"
-            android:src="@mipmap/ic_launcher" />
+            android:scaleType="fitCenter"
+            android:src="@drawable/qy_splash_logo" />
 
         <TextView
             android:layout_width="wrap_content"
@@ -42,25 +43,6 @@
             app:trackColor="@android:color/transparent"
             app:trackThickness="3dp" />
 
-        <TextView
-            android:id="@+id/tv_status"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:text="正在加载数据…"
-            android:textAppearance="@style/TextAppearance.Material3.BodySmall"
-            android:textColor="?attr/colorOnSurfaceVariant" />
-
     </LinearLayout>
-
-    <TextView
-        android:id="@+id/tv_version"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom|center_horizontal"
-        android:layout_marginBottom="32dp"
-        android:alpha="0.6"
-        android:textColor="?attr/colorOnSurfaceVariant"
-        android:textSize="11sp" />
 
 </FrameLayout>

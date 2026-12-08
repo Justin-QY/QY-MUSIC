@@ -96,7 +96,10 @@ fun MusicModel.playUri(bridge: String = SPConfig.currentBridge()): Uri {
   if (localPath.isNotEmpty()) {
     return "file://$localPath".toUri()
   }
-  val actualBridge = if (bridge == MusicBridge.FLAC_2000K.level && !hasLossless) {
+  val actualBridge = if (
+    (bridge == MusicBridge.FLAC_2000K.level || bridge == MusicBridge.HIRES.level) &&
+      !hasLossless
+  ) {
     MusicBridge.MP3_320K.level
   } else {
     bridge

@@ -536,8 +536,22 @@ public class QqMusicClient {
      * 取播放地址；匿名时 purl 为空，需要传入已登录 Cookie。
      */
     public String vkey(String songMid, String cookie, String quality) {
-        String prefix = quality != null && quality.contains("flac") ? "F000" : "M500";
-        String ext = prefix.startsWith("F") ? ".flac" : ".mp3";
+        String normalizedQuality = quality == null ? "" : quality.toLowerCase();
+        String prefix;
+        String ext;
+        if (normalizedQuality.contains("hires") || normalizedQuality.contains("flac24")) {
+            prefix = "AI00";
+            ext = ".flac";
+        } else if (normalizedQuality.contains("flac")) {
+            prefix = "F000";
+            ext = ".flac";
+        } else if (normalizedQuality.contains("320")) {
+            prefix = "M800";
+            ext = ".mp3";
+        } else {
+            prefix = "M500";
+            ext = ".mp3";
+        }
         // 登录态必须带真实 uin：param.uin 写死 "0" 会被 vkey 服务按匿名处理，
         // 会员歌即使带着 musickey 也拿不到 purl（QPlayer 插件实测结论）。
         String uin = cookieValue(cookie, "uin").replaceAll("\\D", "");

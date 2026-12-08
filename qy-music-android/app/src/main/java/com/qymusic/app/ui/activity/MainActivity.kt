@@ -75,6 +75,7 @@ import com.qymusic.app.utils.UiStateStore
 import com.qymusic.app.utils.fixNestedScroll
 import com.qymusic.app.utils.json
 import com.qymusic.app.utils.startPlayback
+import com.qymusic.app.widget.CompactBottomNav
 import java.io.File
 
 class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main), Player.Listener {
@@ -99,8 +100,8 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
   /** 迷你播放栏实际高度（布局完成后测量，避免被底部导航裁切） */
   private var playerBarHeight = 72.dp
 
-  /** 底部导航栏高度（首页 / 云端） */
-  private var bottomNavHeight = 56.dp
+  /** 底部导航栏内容区固定高度（首页 / 云端），系统安全区另外叠加 */
+  private val bottomNavHeight = 56.dp
 
   private var navigationBarInset = 0
 
@@ -569,18 +570,21 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
     bottomNavVisible = visible.size > 1
     syncBottomNavVisibility()
 
-    val menu = binding.bottomNav.menu
-    menu.clear()
-    visible.forEach { module ->
-      menu.add(0, module.id, 0, module.title).setIcon(module.icon)
-    }
+    binding.bottomNav.setItems(
+      visible.map { module ->
+        CompactBottomNav.Item(module.id, module.title, module.icon)
+      }
+    )
+    binding.bottomNav.setSelectedItem(
+      navController.currentDestination?.id ?: visible.first().id
+    )
     // 多返回栈：切换底栏时保存/恢复各模块页面，避免每次切回首页/云端都重建并重新加载
-    binding.bottomNav.setOnItemSelectedListener { item ->
+    binding.bottomNav.setOnItemSelectedListener { itemId ->
       val current = navController.currentDestination?.id
-      if (item.itemId == current) {
+      if (itemId == current) {
         return@setOnItemSelectedListener true
       }
-      pendingTabId = item.itemId
+      pendingTabId = itemId
 
       val restored = runCatching {
         val options = androidx.navigation.NavOptions.Builder()
@@ -592,7 +596,7 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
           .setPopEnterAnim(R.anim.tab_fade_in)
           .setPopExitAnim(R.anim.tab_fade_out)
           .build()
-        navController.navigate(item.itemId, null, options)
+        navController.navigate(itemId, null, options)
       }.isSuccess
 
       if (!restored) {
@@ -606,11 +610,11 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
             .setPopEnterAnim(R.anim.tab_fade_in)
             .setPopExitAnim(R.anim.tab_fade_out)
             .build()
-          navController.navigate(item.itemId, null, options)
+          navController.navigate(itemId, null, options)
         }
       }
       binding.bottomNav.post {
-        if (navController.currentDestination?.id != item.itemId) {
+        if (navController.currentDestination?.id != itemId) {
           pendingTabId = 0
         }
       }
@@ -620,16 +624,7 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
       // pendingTabId 只在切换瞬间有效；进入设置等子页面时必须清掉，
       // 否则返回后点同一个底栏项会被旧值挡住
       pendingTabId = 0
-      val menu = binding.bottomNav.menu
-      for (index in 0 until menu.size()) {
-        val menuItem = menu.getItem(index)
-        if (menuItem.itemId == destination.id) {
-          if (!menuItem.isChecked) {
-            menuItem.isChecked = true
-          }
-          break
-        }
-      }
+      binding.bottomNav.setSelectedItem(destination.id)
     }
 
     // 当前停留在被隐藏的模块（例如隐藏首页后仍停在首页）时，切到第一个可见模块
@@ -701,7 +696,11 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
         binding.vpMusic.layoutParams = params
       }
     }
-    val fillHeight = 0
+    val fillHeight = if (bottomNavVisible && currentIsModule && !playerExpanded) {
+      navigationBarInset
+    } else {
+      0
+    }
     if (fillHeight != lastFillHeight) {
       lastFillHeight = fillHeight
       binding.bottomFill.updateLayoutParams { height = fillHeight }
@@ -974,21 +973,24 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
         applyBottomMetrics()
       }
     }
-    // 底部导航高度按实际测量值计算，避免预留高度小于真实高度时被播放栏遮住图标/文字
-    binding.bottomNav.post {
-      val contentHeight = binding.bottomNav.height - binding.bottomNav.paddingBottom
-      if (contentHeight > 0) {
-        bottomNavHeight = contentHeight
-        applyBottomMetrics()
-      }
-    }
     // 用根布局接收 insets：播放栏隐藏时也能正确给底部导航和内容留出空间
     ViewCompat.setOnApplyWindowInsetsListener(binding.coordinator) { v, insets ->
       val navigationBarHeight =
         insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
       navigationBarInset = navigationBarHeight
       val statusBarHeight = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
-      binding.bottomNav.updatePadding(bottom = navigationBarHeight)
+      // Material 默认会测成约 80dp；这里明确压成 56dp 内容区，
+      // 系统导航区由独立底色承接，底栏本身不再被 padding 撑高。
+      binding.bottomNav.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+        height = bottomNavHeight
+        bottomMargin = navigationBarHeight
+      }
+      binding.bottomNav.updatePadding(bottom = 0)
+      binding.bottomNav.post {
+        binding.bottomNav.getChildAt(0)?.updateLayoutParams {
+          height = bottomNavHeight
+        }
+      }
       applyBottomMetrics()
       binding.mainPlayer.updateLayoutParams<ViewGroup.MarginLayoutParams> {
         topMargin = statusBarHeight + 10.dp

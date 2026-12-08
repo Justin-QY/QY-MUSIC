@@ -164,7 +164,11 @@ public class KugouPlayService {
     private List<String> qualityChain(String bridge) {
         String b = bridge == null ? "" : bridge.toLowerCase();
         List<String> chain = new ArrayList<>();
-        if (b.contains("flac") || b.contains("2000") || b.contains("high")) {
+        if (b.contains("hires") || b.contains("flac24")) {
+            chain.add("hires");
+        }
+        if (b.contains("flac") || b.contains("2000") || b.contains("high")
+                || b.contains("hires")) {
             chain.add("flac");
         }
         if (b.contains("320") || b.contains("flac") || b.contains("2000")
@@ -182,6 +186,9 @@ public class KugouPlayService {
     }
 
     private Integer bitrateOf(String quality) {
+        if ("hires".equals(quality)) {
+            return 4000;
+        }
         if ("flac".equals(quality)) {
             return 2000;
         }
@@ -202,7 +209,10 @@ public class KugouPlayService {
             raw = raw / 1000;
         }
         if (raw > 0) {
-            return Math.min(raw, 2000);
+            return Math.min(raw, 4000);
+        }
+        if ("hires".equals(quality)) {
+            return bitrateOf("hires");
         }
         if ("flac".equals(format)) {
             return bitrateOf("flac");

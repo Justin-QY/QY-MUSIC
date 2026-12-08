@@ -56,7 +56,7 @@ data class DownloadModel(
   val downloadUrl: String = "",
 
   /**
-   * 音质 (128kmp3, 192kmp3, 320kmp3, 2000kflac)
+   * 音质 (128kmp3, 320kmp3, 2000kflac, hiresflac)
    */
   val musicBridge: String = "",
 

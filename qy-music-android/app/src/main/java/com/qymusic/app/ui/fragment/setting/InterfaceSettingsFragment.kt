@@ -37,6 +37,22 @@ class InterfaceSettingsFragment :
     /** 聚合搜索开关标签 */
     fun aggregateSearchLabel(): String =
       if (SPConfig.isAggregateSearch()) "聚合搜索开" else "聚合搜索关"
+
+    /** 歌词字号标签：小 / 标准 / 大 / 特大 */
+    private fun lyricSizeLabel(): String = when (SPConfig.lyricFontSize()) {
+      SPConfig.LYRIC_FONT_SIZE_SMALL -> "小"
+      SPConfig.LYRIC_FONT_SIZE_NORMAL -> "标准"
+      SPConfig.LYRIC_FONT_SIZE_LARGE -> "大"
+      SPConfig.LYRIC_FONT_SIZE_XLARGE -> "特大"
+      else -> "自定义"
+    }
+
+    /** 歌词设置入口摘要：字号 + 翻译 + 超级岛 */
+    private fun lyricSummary(): String {
+      val translation = if (SPConfig.isLyricTranslationEnabled()) "翻译开" else "翻译关"
+      val island = if (SPConfig.isLyricSuperIslandEnabled()) "超级岛开" else "超级岛关"
+      return "字号${lyricSizeLabel()} · $translation · $island"
+    }
   }
 
   override fun initView() {
@@ -53,6 +69,10 @@ class InterfaceSettingsFragment :
 
     binding.itemNavManager.setOnClickListener {
       navigateToDestination(R.id.navManagerFragment)
+    }
+
+    binding.itemLyricSettings.setOnClickListener {
+      navigateToDestination(R.id.lyricsSettingsFragment)
     }
 
     binding.itemCloudManager.setOnClickListener {
@@ -72,6 +92,7 @@ class InterfaceSettingsFragment :
     syncTheme()
     updateCatalogButtons()
     syncAskSwitchToggle()
+    binding.tvLyricSettingsState.text = lyricSummary()
     binding.tvNavManagerState.text =
       "${NavModules.visible().size} 个模块显示在底栏，点击管理"
     binding.tvCloudManagerState.text =

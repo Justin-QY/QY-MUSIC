@@ -219,14 +219,6 @@
             app:popExitAnim="@anim/slide_out_right" />
 
         <action
-            android:id="@+id/action_setting_storage"
-            app:destination="@id/storageManagerFragment"
-            app:enterAnim="@anim/slide_in_right"
-            app:exitAnim="@anim/slide_out_left"
-            app:popEnterAnim="@anim/slide_in_left"
-            app:popExitAnim="@anim/slide_out_right" />
-
-        <action
             android:id="@+id/action_setting_general"
             app:destination="@id/generalSettingsFragment"
             app:enterAnim="@anim/slide_in_right"
@@ -257,16 +249,16 @@
         tools:layout="@layout/fragment_general_settings">
 
         <action
-            android:id="@+id/action_general_lyrics"
-            app:destination="@id/lyricsSettingsFragment"
+            android:id="@+id/action_general_nav"
+            app:destination="@id/navManagerFragment"
             app:enterAnim="@anim/slide_in_right"
             app:exitAnim="@anim/slide_out_left"
             app:popEnterAnim="@anim/slide_in_left"
             app:popExitAnim="@anim/slide_out_right" />
 
         <action
-            android:id="@+id/action_general_nav"
-            app:destination="@id/navManagerFragment"
+            android:id="@+id/action_general_storage"
+            app:destination="@id/storageManagerFragment"
             app:enterAnim="@anim/slide_in_right"
             app:exitAnim="@anim/slide_out_left"
             app:popEnterAnim="@anim/slide_in_left"
@@ -279,6 +271,14 @@
         android:name="com.qymusic.app.ui.fragment.setting.InterfaceSettingsFragment"
         android:label="界面设置"
         tools:layout="@layout/fragment_interface_settings">
+
+        <action
+            android:id="@+id/action_interface_lyrics"
+            app:destination="@id/lyricsSettingsFragment"
+            app:enterAnim="@anim/slide_in_right"
+            app:exitAnim="@anim/slide_out_left"
+            app:popEnterAnim="@anim/slide_in_left"
+            app:popExitAnim="@anim/slide_out_right" />
 
         <action
             android:id="@+id/action_interface_search_source"
@@ -305,7 +305,7 @@
     <fragment
         android:id="@+id/deviceSyncFragment"
         android:name="com.qymusic.app.ui.fragment.setting.DeviceSyncFragment"
-        android:label="账号与备份"
+        android:label="账号管理"
         tools:layout="@layout/fragment_device_sync" />
 
     <fragment

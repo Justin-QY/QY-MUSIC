@@ -36,8 +36,8 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 use egui::{
-    Align, Align2, Color32, FontId, Frame, Layout, Rect, RichText, Sense, Stroke, TextureHandle,
-    TextureOptions, Vec2,
+    Align, Align2, Color32, FontId, Frame, Layout, Rect, Response, RichText, Sense, Stroke,
+    TextureHandle, TextureOptions, Vec2,
 };
 
 use api::Api;
@@ -474,6 +474,14 @@ struct App {
     account_code_input: String,
     /// login / register / reset
     account_mode: String,
+    account_password_visible: bool,
+    account_terms_checked: bool,
+    account_terms_open: bool,
+    /// 本地随机人机验证：通过后才显示登录 / 注册 / 找回密码表单
+    account_security_code: String,
+    account_security_input: String,
+    account_security_error: bool,
+    account_security_passed: bool,
     /// 验证码重发倒计时结束时间
     account_code_cooldown: Option<Instant>,
 }
@@ -490,6 +498,16 @@ fn url_enc(value: &str) -> String {
         }
     }
     out
+}
+
+fn new_account_security_code() -> String {
+    use rand::Rng;
+
+    const ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let mut rng = rand::thread_rng();
+    (0..6)
+        .map(|_| ALPHABET[rng.gen_range(0..ALPHABET.len())] as char)
+        .collect()
 }
 
 /// 同一会话里版本号更小的状态是过期的（长连接推送和轮询结果可能乱序到达）
@@ -611,6 +629,13 @@ impl App {
             account_password_input: String::new(),
             account_code_input: String::new(),
             account_mode: "login".to_string(),
+            account_password_visible: false,
+            account_terms_checked: false,
+            account_terms_open: false,
+            account_security_code: String::new(),
+            account_security_input: String::new(),
+            account_security_error: false,
+            account_security_passed: false,
             account_code_cooldown: None,
         };
         app.load_home();
@@ -1284,6 +1309,13 @@ impl App {
         });
     }
 
+    fn reset_account_security(&mut self) {
+        self.account_security_code = new_account_security_code();
+        self.account_security_input.clear();
+        self.account_security_error = false;
+        self.account_security_passed = false;
+    }
+
     fn account_logout(&mut self) {
         let api = self.api.clone();
         let session = self.store.sync_session_id.clone();
@@ -1311,6 +1343,8 @@ impl App {
         self.store.sync_token.clear();
         self.api.set_account_token("");
         self.sync = SyncClient::default();
+        self.reset_account_security();
+        self.account_mode = "login".to_string();
         self.save_store();
         self.start_sync_poll();
         self.toast("已退出登录");
@@ -3835,11 +3869,11 @@ impl App {
 
         let sync_hint = if self.account_logged_in() {
             format!(
-                "已登录 {} · 手机 / 电脑互相控制，选择由谁出声",
+                "已登录 {} · 设备互控、信息备份导入",
                 self.store.account_email
             )
         } else {
-            "未登录账号 · 登录后手机 / 电脑互相控制，选择由谁出声".to_string()
+            "登录后设备互控、信息备份导入".to_string()
         };
         theme::card(ui, |ui| {
             ui.label(theme::title_rich("跨设备同步", 16.0).color(p.text));
@@ -3847,7 +3881,11 @@ impl App {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(sync_hint).size(13.0).color(p.weak));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.button("设备同步").clicked() {
+                    if ui.button("软件账户").clicked() {
+                        if !self.account_logged_in() {
+                            self.reset_account_security();
+                            self.account_mode = "login".to_string();
+                        }
                         self.device_sync_open = true;
                     }
                 });
@@ -3859,6 +3897,7 @@ impl App {
         }
 
         let mut source_changed = false;
+        let mut quality_changed = false;
         theme::card(ui, |ui| {
             ui.label(theme::title_rich("播放与外观", 16.0).color(p.text));
             ui.add_space(12.0);
@@ -3891,19 +3930,37 @@ impl App {
                 ui.label(RichText::new("播放音质").size(13.5).color(p.text));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     egui::ComboBox::from_id_salt("quality")
-                        .width(150.0)
+                        .width(180.0)
                         .selected_text(quality_label(&self.store.quality))
                         .show_ui(ui, |ui| {
-                            ui.selectable_value(
-                                &mut self.store.quality,
-                                "320kmp3".to_string(),
-                                "320k MP3",
-                            );
-                            ui.selectable_value(
-                                &mut self.store.quality,
-                                "2000kflac".to_string(),
-                                "无损 FLAC",
-                            );
+                            quality_changed |= ui
+                                .selectable_value(
+                                    &mut self.store.quality,
+                                    "128kmp3".to_string(),
+                                    "标准 128k MP3",
+                                )
+                                .changed();
+                            quality_changed |= ui
+                                .selectable_value(
+                                    &mut self.store.quality,
+                                    "320kmp3".to_string(),
+                                    "高品质 320k MP3",
+                                )
+                                .changed();
+                            quality_changed |= ui
+                                .selectable_value(
+                                    &mut self.store.quality,
+                                    "2000kflac".to_string(),
+                                    "无损 FLAC",
+                                )
+                                .changed();
+                            quality_changed |= ui
+                                .selectable_value(
+                                    &mut self.store.quality,
+                                    "hiresflac".to_string(),
+                                    "Hi-Res 24bit FLAC",
+                                )
+                                .changed();
                         });
                 });
             });
@@ -3938,6 +3995,9 @@ impl App {
                 }
             });
         });
+        if quality_changed {
+            self.save_store();
+        }
         if source_changed {
             self.api = Api::new(&self.store.catalog_source);
             self.home_playlists.clear();
@@ -5104,117 +5164,230 @@ impl App {
             .account_code_cooldown
             .map(|t| t.saturating_duration_since(Instant::now()).as_secs())
             .unwrap_or(0);
+        let window_title = if logged_in {
+            "设备同步"
+        } else if !self.account_security_passed {
+            "安全验证"
+        } else {
+            match self.account_mode.as_str() {
+                "register" => "账户注册",
+                "reset" => "找回密码",
+                _ => "账户登录",
+            }
+        };
+        let p = Palette::from_ctx(ctx);
 
-        egui::Window::new("设备同步")
+        let mut window = egui::Window::new(window_title)
+            .id(egui::Id::new("device_sync_window"))
+            .anchor(Align2::CENTER_CENTER, egui::vec2(0.0, 0.0));
+        if logged_in {
+            window = window.fixed_size([420.0, 520.0]).scroll([false, true]);
+        } else {
+            // 账户表单保持单列和固定尺寸，三种模式切换时不会伸缩或跳动。
+            window = window
+                .title_bar(false)
+                .fixed_size([430.0, 510.0])
+                .scroll([false, false])
+                .frame(
+                    Frame::new()
+                        .fill(p.card)
+                        .corner_radius(20)
+                        .stroke(Stroke::new(1.0_f32, p.stroke))
+                        .inner_margin(egui::Margin::symmetric(16, 16)),
+                );
+        }
+
+        let mut close_requested = false;
+        window
+            .resizable(false)
+            .collapsible(false)
             .open(&mut open)
-            .default_width(400.0)
             .show(ctx, |ui| {
                 if !logged_in {
                     // ---- 账号登录 / 注册 / 找回密码
-                    ui.vertical_centered(|ui| {
-                        ui.add_space(4.0);
-                        ui.label(theme::title_rich("QY MUSIC 账号", 18.0));
-                        ui.add_space(2.0);
-                        ui.label(
-                            RichText::new("同一账号的手机 / 电脑互联 · 平台登录态云同步")
-                                .size(12.0)
-                                .color(Palette::from_ctx(ctx).weak),
+                    ui.horizontal(|ui| {
+                        let (mark, _) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::hover());
+                        ui.painter()
+                            .rect_filled(mark, egui::CornerRadius::same(10), p.accent_soft);
+                        theme::paint_icon(
+                            ui.painter(),
+                            Rect::from_center_size(mark.center(), Vec2::splat(17.0)),
+                            if self.account_security_passed {
+                                Icon::Cloud
+                            } else {
+                                Icon::Lock
+                            },
+                            p.accent,
                         );
+                        ui.add_space(5.0);
+                        ui.label(theme::title_rich(window_title, 24.0).color(p.text));
+                        ui.with_layout(Layout::right_to_left(Align::TOP), |ui| {
+                            if theme::icon_button(ui, Icon::Close, 32.0, false).clicked() {
+                                close_requested = true;
+                            }
+                        });
                     });
-                    ui.add_space(12.0);
+                    if close_requested {
+                        return;
+                    }
+                    ui.add_space(22.0);
 
-                    theme::segmented(
+                    if !self.account_security_passed {
+                        if account_security_gate(
+                            ui,
+                            &p,
+                            &mut self.account_security_code,
+                            &mut self.account_security_input,
+                            &mut self.account_security_error,
+                        ) {
+                            self.account_security_passed = true;
+                            self.account_security_error = false;
+                            ui.ctx().request_repaint();
+                        }
+                        return;
+                    }
+
+                    account_field_label(ui, "邮箱", &p);
+                    account_text_field(
                         ui,
-                        &mut self.account_mode,
-                        &[
-                            ("login", "登录"),
-                            ("register", "注册"),
-                            ("reset", "找回密码"),
-                        ],
+                        &mut self.account_email_input,
+                        "name@example.com",
+                        Icon::Mail,
                     );
                     ui.add_space(12.0);
 
-                    let p = Palette::from_ctx(ctx);
-                    theme::card(ui, |ui| {
-                        ui.label(RichText::new("邮箱").size(12.0).color(p.weak));
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.account_email_input)
-                                .hint_text("name@example.com")
-                                .desired_width(f32::INFINITY),
-                        );
-                        ui.add_space(10.0);
+                    if self.account_mode != "login" {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new("邮箱验证码")
+                                    .size(11.5)
+                                    .strong()
+                                    .color(p.text),
+                            );
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                let label = if cooldown_left > 0 {
+                                    format!("{cooldown_left}s 后重发")
+                                } else {
+                                    "获取验证码".to_string()
+                                };
+                                if ui
+                                    .add_enabled(
+                                        cooldown_left == 0,
+                                        egui::Link::new(
+                                            RichText::new(label).size(11.5).color(p.accent),
+                                        ),
+                                    )
+                                    .clicked()
+                                {
+                                    do_send_code = true;
+                                }
+                            });
+                        });
+                        ui.add_space(6.0);
+                        account_code_field(ui, &mut self.account_code_input, "请输入 6 位数字");
+                        ui.add_space(12.0);
+                    }
+
+                    ui.horizontal(|ui| {
                         ui.label(
                             RichText::new(if self.account_mode == "reset" {
                                 "新密码"
                             } else {
                                 "密码"
                             })
-                            .size(12.0)
-                            .color(p.weak),
+                            .size(11.5)
+                            .strong()
+                            .color(p.text),
                         );
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.account_password_input)
-                                .hint_text("6~64 位")
-                                .password(true)
-                                .desired_width(f32::INFINITY),
-                        );
-
-                        if self.account_mode != "login" {
-                            ui.add_space(10.0);
-                            ui.label(RichText::new("邮箱验证码").size(12.0).color(p.weak));
-                            ui.horizontal(|ui| {
-                                ui.add(
-                                    egui::TextEdit::singleline(&mut self.account_code_input)
-                                        .hint_text("6 位数字")
-                                        .desired_width(150.0),
-                                );
-                                ui.add_enabled_ui(cooldown_left == 0, |ui| {
-                                    if ui.button("获取验证码").clicked() {
-                                        do_send_code = true;
-                                    }
-                                });
-                                if cooldown_left > 0 {
-                                    ui.label(
-                                        RichText::new(format!("{cooldown_left}s 后重发"))
-                                            .size(12.0)
-                                            .color(p.weak),
-                                    );
+                        if self.account_mode == "login" {
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if ui
+                                    .add(egui::Link::new(
+                                        RichText::new("忘记密码？").size(11.5).color(p.accent),
+                                    ))
+                                    .clicked()
+                                {
+                                    self.account_mode = "reset".to_string();
+                                    self.account_error = None;
                                 }
                             });
                         }
                     });
+                    ui.add_space(6.0);
+                    account_password_field(
+                        ui,
+                        &mut self.account_password_input,
+                        &mut self.account_password_visible,
+                    );
 
                     if let Some(error) = error {
-                        ui.add_space(8.0);
-                        ui.colored_label(Color32::from_rgb(220, 90, 90), error);
+                        ui.add_space(9.0);
+                        Frame::new()
+                            .fill(p.accent_alpha(18))
+                            .corner_radius(10)
+                            .inner_margin(egui::Margin::symmetric(11, 7))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    RichText::new(error)
+                                        .size(11.5)
+                                        .color(Color32::from_rgb(220, 90, 90)),
+                                );
+                            });
                     }
 
-                    ui.add_space(12.0);
+                    ui.add_space(14.0);
                     let submit_text = match self.account_mode.as_str() {
                         "register" => "注册并登录",
                         "reset" => "重置密码",
                         _ => "登录",
                     };
-                    ui.vertical_centered(|ui| {
-                        if theme::accent_button(ui, submit_text).clicked() {
-                            match self.account_mode.as_str() {
-                                "register" => do_register = true,
-                                "reset" => do_reset = true,
-                                _ => do_login = true,
-                            }
+                    let code_ready = self.account_code_input.trim().len() == 6
+                        && self
+                            .account_code_input
+                            .trim()
+                            .chars()
+                            .all(|ch| ch.is_ascii_digit());
+                    let form_ready = !self.account_email_input.trim().is_empty()
+                        && !self.account_password_input.is_empty()
+                        && (self.account_mode == "login" || code_ready);
+                    if account_primary_button(
+                        ui,
+                        submit_text,
+                        self.account_terms_checked && form_ready,
+                    ) {
+                        match self.account_mode.as_str() {
+                            "register" => do_register = true,
+                            "reset" => do_reset = true,
+                            _ => do_login = true,
                         }
-                    });
-                    ui.add_space(8.0);
-                    ui.vertical_centered(|ui| {
-                        ui.label(
-                            RichText::new(match self.account_mode.as_str() {
-                                "register" => "验证码 10 分钟内有效，填写邮箱收到的 6 位数字",
-                                "reset" => "验证码会发到你的邮箱，验证通过后即可设置新密码",
-                                _ => "登录后同一账号的手机 / 电脑自动互联",
-                            })
-                            .size(11.5)
-                            .color(p.weak),
-                        );
+                    }
+
+                    ui.add_space(9.0);
+                    account_terms_box(
+                        ui,
+                        &mut self.account_terms_checked,
+                        &mut self.account_terms_open,
+                    );
+
+                    ui.add_space((ui.available_height() - 42.0).max(8.0));
+                    ui.separator();
+                    ui.add_space(7.0);
+                    ui.horizontal(|ui| {
+                        let (hint, action, mode) = match self.account_mode.as_str() {
+                            "register" => ("已有账户", "直接登录", "login"),
+                            "reset" => ("想起密码了", "返回登录", "login"),
+                            _ => ("新用户", "创建账户", "register"),
+                        };
+                        ui.label(RichText::new(hint).size(11.5).color(p.weak));
+                        if ui
+                            .add(egui::Link::new(
+                                RichText::new(action).size(11.5).color(p.accent),
+                            ))
+                            .clicked()
+                        {
+                            self.account_mode = mode.to_string();
+                            self.account_error = None;
+                        }
                     });
                     return;
                 }
@@ -5296,6 +5469,7 @@ impl App {
                     if device.active {
                         label.push_str(" 已选为输出");
                     }
+                    label = ellipsize(&label, 30);
                     ui.add_enabled_ui(!device.active, |ui| {
                         if ui.button(label).clicked() {
                             select = Some(device.id.clone());
@@ -5308,8 +5482,19 @@ impl App {
                     do_logout = true;
                 }
             });
+        if close_requested {
+            open = false;
+        }
 
         self.device_sync_open = open;
+        if !open {
+            self.account_terms_open = false;
+            if !logged_in {
+                self.account_security_passed = false;
+                self.account_security_input.clear();
+                self.account_security_error = false;
+            }
+        }
         if do_login {
             self.account_login(false);
         }
@@ -5333,6 +5518,35 @@ impl App {
         }
     }
 
+    fn account_terms_window(&mut self, ctx: &egui::Context) {
+        if !self.account_terms_open {
+            return;
+        }
+        let p = Palette::from_ctx(ctx);
+        let mut open = self.account_terms_open;
+        egui::Window::new("用户协议与隐私政策")
+            .anchor(Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .open(&mut open)
+            .default_width(560.0)
+            .min_width(560.0)
+            .max_width(560.0)
+            .max_height(620.0)
+            .resizable(false)
+            .collapsible(false)
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new(include_str!("../assets/legal_terms.txt"))
+                                .size(12.5)
+                                .color(p.text),
+                        );
+                    });
+            });
+        self.account_terms_open = open;
+    }
+
     /// 底栏「出声设备」小窗：点设备即可切换由谁出声（Spotify Connect 那种）
     fn device_picker_window(&mut self, ctx: &egui::Context) {
         if !self.device_picker_open {
@@ -5346,7 +5560,13 @@ impl App {
 
         egui::Window::new("出声设备")
             .open(&mut open)
-            .default_width(300.0)
+            .default_width(340.0)
+            .min_width(340.0)
+            .max_width(340.0)
+            .max_height(480.0)
+            .resizable(false)
+            .collapsible(false)
+            .scroll([false, true])
             .show(ctx, |ui| {
                 if !logged_in {
                     ui.label("未登录账号。登录后同一账号的手机 / 电脑可以互相控制、切换由谁出声。");
@@ -5375,6 +5595,7 @@ impl App {
                     if device.active {
                         label.push_str(" 已选为输出");
                     }
+                    label = ellipsize(&label, 24);
                     ui.add_enabled_ui(!device.active, |ui| {
                         if ui.button(label).clicked() {
                             select = Some(device.id.clone());
@@ -5506,6 +5727,7 @@ impl eframe::App for App {
         }
         self.central(ctx);
         self.device_sync_window(ctx);
+        self.account_terms_window(ctx);
         self.device_picker_window(ctx);
         self.toast_ui(ctx);
 
@@ -5616,6 +5838,360 @@ impl App {
 
 // ---------------------------------------------------------------------- 辅助函数
 
+fn account_field_label(ui: &mut egui::Ui, text: &str, p: &Palette) {
+    ui.label(RichText::new(text).size(11.5).strong().color(p.text));
+    ui.add_space(6.0);
+}
+
+fn account_text_field(ui: &mut egui::Ui, value: &mut String, hint: &str, icon: Icon) -> Response {
+    let p = Palette::for_ui(ui);
+    Frame::new()
+        .fill(p.input)
+        .corner_radius(12)
+        .stroke(Stroke::new(1.0_f32, p.stroke))
+        .inner_margin(egui::Margin::symmetric(13, 7))
+        .show(ui, |ui| {
+            ui.set_min_height(25.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 9.0;
+                let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
+                theme::paint_icon(
+                    ui.painter(),
+                    Rect::from_center_size(icon_rect.center(), Vec2::splat(16.0)),
+                    icon,
+                    p.weak,
+                );
+                ui.add(
+                    egui::TextEdit::singleline(value)
+                        .frame(false)
+                        .hint_text(hint)
+                        .font(FontId::proportional(13.0))
+                        .desired_width(f32::INFINITY),
+                )
+            })
+            .inner
+        })
+        .inner
+}
+
+fn account_code_field(ui: &mut egui::Ui, value: &mut String, hint: &str) -> Response {
+    let p = Palette::for_ui(ui);
+    Frame::new()
+        .fill(p.input)
+        .corner_radius(12)
+        .stroke(Stroke::new(1.0_f32, p.stroke))
+        .inner_margin(egui::Margin::symmetric(13, 7))
+        .show(ui, |ui| {
+            ui.set_min_height(25.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 9.0;
+                let (badge, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+                ui.painter()
+                    .rect_filled(badge, egui::CornerRadius::same(6), p.accent_soft);
+                ui.painter().text(
+                    badge.center(),
+                    Align2::CENTER_CENTER,
+                    "•••",
+                    FontId::new(8.0, egui::FontFamily::Name("display".into())),
+                    p.accent,
+                );
+                ui.add(
+                    egui::TextEdit::singleline(value)
+                        .frame(false)
+                        .hint_text(hint)
+                        .font(FontId::proportional(13.0))
+                        .desired_width(f32::INFINITY),
+                )
+            })
+            .inner
+        })
+        .inner
+}
+
+fn account_security_gate(
+    ui: &mut egui::Ui,
+    p: &Palette,
+    code: &mut String,
+    input: &mut String,
+    error: &mut bool,
+) -> bool {
+    let (challenge, _) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 124.0), Sense::hover());
+    ui.painter()
+        .rect_filled(challenge, egui::CornerRadius::same(15), p.input);
+    ui.painter().rect_stroke(
+        challenge,
+        egui::CornerRadius::same(15),
+        Stroke::new(1.0_f32, p.stroke),
+        egui::StrokeKind::Inside,
+    );
+
+    let seed = code.bytes().fold(0x811C_9DC5_u32, |hash, byte| {
+        (hash ^ byte as u32).wrapping_mul(0x0100_0193)
+    });
+    let random01 = |salt: u32| {
+        let mut value = seed ^ salt.wrapping_mul(0x9E37_79B9);
+        value ^= value >> 16;
+        value = value.wrapping_mul(0x85EB_CA6B);
+        value ^= value >> 13;
+        value as f32 / u32::MAX as f32
+    };
+
+    ui.painter().circle_filled(
+        egui::pos2(challenge.left() + 44.0, challenge.top() + 30.0),
+        34.0,
+        p.accent_alpha(14),
+    );
+    ui.painter().circle_filled(
+        egui::pos2(challenge.right() - 62.0, challenge.bottom() - 25.0),
+        42.0,
+        p.accent_alpha(10),
+    );
+
+    for line_index in 0..3 {
+        let phase = random01(10 + line_index) * std::f32::consts::TAU;
+        let amplitude = 5.0 + random01(20 + line_index) * 6.0;
+        let base_y = challenge.top() + 27.0 + line_index as f32 * 34.0;
+        let points = (0..=34)
+            .map(|step| {
+                let t = step as f32 / 34.0;
+                egui::pos2(
+                    challenge.left() + 13.0 + t * (challenge.width() - 26.0),
+                    base_y + (t * std::f32::consts::TAU * 1.45 + phase).sin() * amplitude,
+                )
+            })
+            .collect();
+        ui.painter().add(egui::Shape::line(
+            points,
+            Stroke::new(1.1_f32, p.accent_alpha(48)),
+        ));
+    }
+
+    for dot_index in 0..34 {
+        let x =
+            challenge.left() + 10.0 + random01(dot_index * 3 + 100) * (challenge.width() - 20.0);
+        let y =
+            challenge.top() + 10.0 + random01(dot_index * 3 + 101) * (challenge.height() - 20.0);
+        let radius = 0.65 + random01(dot_index * 3 + 102) * 1.35;
+        let color = if dot_index % 4 == 0 {
+            p.accent_alpha(58)
+        } else {
+            p.stroke_strong
+        };
+        ui.painter().circle_filled(egui::pos2(x, y), radius, color);
+    }
+
+    let chars: Vec<char> = code.chars().collect();
+    let step = 40.0;
+    let start_x = challenge.center().x - step * (chars.len().saturating_sub(1) as f32) * 0.5;
+    for (index, ch) in chars.iter().enumerate() {
+        let offset = (random01(200 + index as u32) * 12.0) - 6.0;
+        let font_size = 28.0 + random01(210 + index as u32) * 7.0;
+        let angle = (random01(220 + index as u32) - 0.5) * 0.34;
+        let color = if index % 3 == 1 { p.text } else { p.accent };
+        let family = if index % 2 == 0 {
+            egui::FontFamily::Monospace
+        } else {
+            egui::FontFamily::Name("display".into())
+        };
+        let galley =
+            ui.painter()
+                .layout_no_wrap(ch.to_string(), FontId::new(font_size, family), color);
+        let position = egui::pos2(start_x + index as f32 * step, challenge.center().y + offset)
+            - galley.size() * 0.5;
+        ui.painter()
+            .add(egui::epaint::TextShape::new(position, galley, color).with_angle(angle));
+    }
+
+    let refresh_rect = Rect::from_center_size(
+        egui::pos2(challenge.right() - 25.0, challenge.top() + 24.0),
+        Vec2::splat(32.0),
+    );
+    let refresh = ui.interact(
+        refresh_rect,
+        ui.id().with("account_security_refresh"),
+        Sense::click(),
+    );
+    if refresh.hovered() {
+        ui.painter()
+            .circle_filled(refresh_rect.center(), 15.0, p.card_hover);
+    }
+    theme::paint_icon(
+        ui.painter(),
+        Rect::from_center_size(refresh_rect.center(), Vec2::splat(17.0)),
+        Icon::Refresh,
+        if refresh.hovered() { p.text } else { p.weak },
+    );
+    let refresh = refresh.on_hover_text("换一个验证码");
+    if refresh.clicked() {
+        *code = new_account_security_code();
+        input.clear();
+        *error = false;
+        return false;
+    }
+
+    ui.add_space(12.0);
+    account_field_label(ui, "验证码", p);
+    let response = Frame::new()
+        .fill(p.input)
+        .corner_radius(12)
+        .stroke(Stroke::new(1.0_f32, p.stroke))
+        .inner_margin(egui::Margin::symmetric(13, 7))
+        .show(ui, |ui| {
+            ui.set_min_height(25.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 9.0;
+                let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
+                theme::paint_icon(
+                    ui.painter(),
+                    Rect::from_center_size(icon_rect.center(), Vec2::splat(16.0)),
+                    Icon::Lock,
+                    p.weak,
+                );
+                ui.add(
+                    egui::TextEdit::singleline(input)
+                        .frame(false)
+                        .hint_text("输入上方验证码")
+                        .char_limit(6)
+                        .font(FontId::proportional(14.0))
+                        .desired_width(f32::INFINITY),
+                )
+            })
+            .inner
+        })
+        .inner;
+
+    ui.add_space(6.0);
+    let (error_line, _) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 18.0), Sense::hover());
+    if *error {
+        ui.painter().text(
+            egui::pos2(error_line.left() + 2.0, error_line.center().y),
+            Align2::LEFT_CENTER,
+            "验证码错误",
+            FontId::proportional(11.5),
+            Color32::from_rgb(220, 90, 90),
+        );
+    }
+
+    ui.add_space(8.0);
+    let ready = input.trim().chars().count() == 6;
+    let enter = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+    let submitted = account_primary_button(ui, "继续", ready) || ready && enter;
+    if submitted {
+        if input.trim().eq_ignore_ascii_case(code) {
+            input.clear();
+            return true;
+        }
+        *error = true;
+        input.clear();
+        *code = new_account_security_code();
+    }
+    false
+}
+
+fn account_password_field(ui: &mut egui::Ui, value: &mut String, visible: &mut bool) -> Response {
+    let p = Palette::for_ui(ui);
+    Frame::new()
+        .fill(p.input)
+        .corner_radius(12)
+        .stroke(Stroke::new(1.0_f32, p.stroke))
+        .inner_margin(egui::Margin::symmetric(13, 7))
+        .show(ui, |ui| {
+            ui.set_min_height(25.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
+                theme::paint_icon(
+                    ui.painter(),
+                    Rect::from_center_size(icon_rect.center(), Vec2::splat(16.0)),
+                    Icon::Lock,
+                    p.weak,
+                );
+                let input_width = (ui.available_width() - 36.0).max(100.0);
+                let response = ui.add(
+                    egui::TextEdit::singleline(value)
+                        .frame(false)
+                        .hint_text("请输入密码")
+                        .password(!*visible)
+                        .font(FontId::proportional(13.5))
+                        .desired_width(input_width),
+                );
+                let icon = if *visible { Icon::EyeOff } else { Icon::Eye };
+                if theme::icon_button(ui, icon, 28.0, false)
+                    .on_hover_text(if *visible {
+                        "隐藏密码"
+                    } else {
+                        "显示密码"
+                    })
+                    .clicked()
+                {
+                    *visible = !*visible;
+                }
+                response
+            })
+            .inner
+        })
+        .inner
+}
+
+fn account_primary_button(ui: &mut egui::Ui, text: &str, enabled: bool) -> bool {
+    let p = Palette::for_ui(ui);
+    let width = ui.available_width();
+    let response = ui.add_enabled_ui(enabled, |ui| {
+        let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 42.0), Sense::click());
+        let (fill, text_color) = if !enabled {
+            (p.button, p.weak)
+        } else if response.hovered() {
+            (p.accent_hover, Color32::WHITE)
+        } else {
+            (p.accent, Color32::WHITE)
+        };
+        ui.painter()
+            .rect_filled(rect, egui::CornerRadius::same(12), fill);
+        ui.painter().text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            text,
+            FontId::new(14.0, egui::FontFamily::Name("display".into())),
+            text_color,
+        );
+        if enabled && response.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        response
+    });
+    enabled && response.inner.clicked()
+}
+
+fn account_terms_box(ui: &mut egui::Ui, checked: &mut bool, terms_open: &mut bool) {
+    let p = Palette::for_ui(ui);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 5.0;
+        ui.checkbox(
+            checked,
+            RichText::new("我已阅读并同意").size(11.5).color(p.weak),
+        );
+        if ui
+            .add(egui::Link::new(
+                RichText::new("用户协议").size(11.5).color(p.accent),
+            ))
+            .clicked()
+        {
+            *terms_open = true;
+        }
+        ui.label(RichText::new("和").size(11.5).color(p.weak));
+        if ui
+            .add(egui::Link::new(
+                RichText::new("隐私政策").size(11.5).color(p.accent),
+            ))
+            .clicked()
+        {
+            *terms_open = true;
+        }
+    });
+}
+
 fn hero_banner(ui: &mut egui::Ui, p: &Palette) {
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 150.0), Sense::hover());
@@ -5712,8 +6288,11 @@ fn source_label(source: &str) -> &'static str {
 
 fn quality_label(quality: &str) -> &'static str {
     match quality {
+        "128kmp3" => "标准 128k MP3",
+        "hiresflac" => "Hi-Res 24bit FLAC",
         "2000kflac" => "无损 FLAC",
-        _ => "320k MP3",
+        "320kmp3" | "192kmp3" => "高品质 320k MP3",
+        _ => "高品质 320k MP3",
     }
 }
 
@@ -6233,6 +6812,8 @@ fn main() -> eframe::Result<()> {
             // 去掉系统自带的标题栏（含最小化/最大化/关闭按钮），
             // 改由 title_bar() 自绘，这样界面能保持整体风格统一。
             .with_decorations(false),
+        // 首次打开时由系统按当前显示器工作区居中；之后仍由用户自行拖动。
+        centered: true,
         ..Default::default()
     };
     eframe::run_native(

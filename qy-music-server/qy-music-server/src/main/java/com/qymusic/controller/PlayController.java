@@ -61,7 +61,7 @@ public class PlayController {
                 PlayInfo qqInfo = new PlayInfo()
                         .setUrl(url)
                         .setSource("qq")
-                        .setBitrate(bridge != null && bridge.contains("flac") ? 999 : 320);
+                        .setBitrate(qqPlayBitrate(bridge));
                 try {
                     qqInfo.setMusicId(Long.parseLong(id));
                 } catch (Exception ignored) {
@@ -92,6 +92,20 @@ public class PlayController {
             return Result.error("该歌曲暂无完整音源（付费或版权限制），请换一首试试");
         }
         return Result.success(info);
+    }
+
+    private int qqPlayBitrate(String bridge) {
+        String quality = bridge == null ? "" : bridge.toLowerCase();
+        if (quality.contains("hires") || quality.contains("flac24")) {
+            return 4000;
+        }
+        if (quality.contains("flac") || quality.contains("2000")) {
+            return 2000;
+        }
+        if (quality.contains("320")) {
+            return 320;
+        }
+        return 128;
     }
 
 }
