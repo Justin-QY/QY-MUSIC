@@ -41,6 +41,12 @@ public class Music {
     @JsonAlias({"hasmv", "MVFLAG"})
     private Integer hasMv;
 
+    /**
+     * 平台原始 MV 标识：
+     * 网易云为数字 MV ID，QQ 为视频 vid，酷狗为 32 位 MV hash。
+     */
+    private String mvId;
+
     @Schema(description = "发行时间")
     @JsonAlias({"releaseDate", "releasedate"})
     private String releaseDate;

@@ -306,6 +306,31 @@ public class KugouClient {
                 UA_MOBILE, null, null);
     }
 
+    /** MV 搜索，返回 data.lists，每条包含 MvHash 和分辨率标记。 */
+    public JsonNode mvSearch(String keyword, int page, int size) {
+        String url = "https://mvsearch.kugou.com/mv_search?keyword="
+                + encode(keyword == null ? "" : keyword)
+                + "&page=" + Math.max(1, page)
+                + "&pagesize=" + Math.min(30, Math.max(1, size));
+        Map<String, String> headers = new LinkedHashMap<>();
+        headers.put("Referer", "http://mvsearch.kugou.com/");
+        return getJson(url, UA_PC, headers, null);
+    }
+
+    /** MV hash → 播放地址。酷狗新版源通常返回 MKV。 */
+    public JsonNode mvUrl(String mvHash) {
+        String normalized = mvHash == null ? "" : mvHash.trim().toLowerCase();
+        if (!normalized.matches("[0-9a-f]{32}")) {
+            return null;
+        }
+        String key = md5(normalized + "kgcloud");
+        String url = "https://trackermv.kugou.com/interface/index/cmd=4?hash="
+                + encode(normalized) + "&key=" + key + "&ext=mp4";
+        Map<String, String> headers = new LinkedHashMap<>();
+        headers.put("Referer", "http://mvsearch.kugou.com/");
+        return getJson(url, UA_PC, headers, null);
+    }
+
     /**
      * trackercdn 兜底：md5(hash + kgcloudv2) 作为 key。
      */

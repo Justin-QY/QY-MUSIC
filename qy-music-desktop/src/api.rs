@@ -5,16 +5,16 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::de::DeserializeOwned;
 
 use crate::model::{
-    Account, AccountAuth, ApiResp, CredentialDto, LxScript, LxStatus, Music, MusicRank, Page,
-    PlayInfo, PlayList, QrCreate, QrPoll, SyncQueue, SyncSnapshot,
+    Account, AccountAuth, ApiResp, CredentialDto, LxScript, LxStatus, Music, MusicRank, MvInfo,
+    Page, PlayInfo, PlayList, QrCreate, QrPoll, SyncQueue, SyncSnapshot, UpdateInfo,
 };
 use crate::store::audio_cache_marker;
 
-pub const BASE_API: &str = "https://api.qyder.com";
+pub const DEFAULT_BASE_API: &str = "https://api.qyder.com";
 
 /// 与 Android 客户端一致的接口签名
 const SALT: &str = "QYMusicNativeSalt";
-const CLIENT_VERSION: &str = "85";
+const CLIENT_VERSION: &str = "103";
 
 /// 落雪测试用的样例关键字，三个平台共用。
 const LX_TEST_KEYWORD: &str = "周杰伦";
@@ -115,6 +115,14 @@ fn now_ms() -> u128 {
         .unwrap_or(0)
 }
 
+fn base_api() -> String {
+    std::env::var("QYMUSIC_API_BASE")
+        .ok()
+        .map(|value| value.trim().trim_end_matches('/').to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| DEFAULT_BASE_API.to_string())
+}
+
 fn params(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
     pairs
         .iter()
@@ -165,7 +173,7 @@ impl Api {
         path: &str,
         query: Vec<(String, String)>,
     ) -> Result<T, String> {
-        let url = format!("{BASE_API}{path}");
+        let url = format!("{}{path}", base_api());
         let mut req = self.http.get(&url);
         if !query.is_empty() {
             req = req.query(&query);
@@ -202,7 +210,7 @@ impl Api {
         path: &str,
         body: serde_json::Value,
     ) -> Result<T, String> {
-        let url = format!("{BASE_API}{path}");
+        let url = format!("{}{path}", base_api());
         let resp = self
             .sign(self.http.post(&url).json(&body))
             .send()
@@ -231,7 +239,7 @@ impl Api {
     }
 
     async fn post_empty<T: DeserializeOwned>(&self, path: &str) -> Result<T, String> {
-        let url = format!("{BASE_API}{path}");
+        let url = format!("{}{path}", base_api());
         let resp = self
             .sign(self.http.post(&url))
             .send()
@@ -396,6 +404,121 @@ impl Api {
             query.push(("sourceId".to_string(), music.source_id.clone()));
         }
         self.get(&path, query).await
+    }
+
+    pub async fn mv_info(
+        &self,
+        music: &Music,
+        qq_cookie: &str,
+        kg_cookie: &str,
+    ) -> Result<MvInfo, String> {
+        let source = music.source_or_default();
+        let mut query = vec![
+            ("source".to_string(), source.to_string()),
+            ("musicId".to_string(), music.id.to_string()),
+            ("sourceId".to_string(), music.source_id.clone()),
+            ("mvId".to_string(), music.mv_id.clone()),
+            ("name".to_string(), music.name.clone()),
+            ("artist".to_string(), music.artist.clone()),
+            ("cover".to_string(), music.cover().to_string()),
+        ];
+        if source == "qq" && !qq_cookie.is_empty() {
+            query.push(("qqCookie".to_string(), qq_cookie.to_string()));
+        }
+        if source == "kg" && !kg_cookie.is_empty() {
+            query.push(("kgCookie".to_string(), kg_cookie.to_string()));
+        }
+        self.get("/mv/info", query).await
+    }
+
+    /// 服务端更新清单同时包含 Android 与 Windows 信息；该接口不走签名。
+    pub async fn latest_update(&self) -> Result<UpdateInfo, String> {
+        let url = format!("{}/app/update.json", base_api());
+        let resp = self
+            .http
+            .get(url)
+            .send()
+            .await
+            .map_err(|e| format!("检查更新失败：{e}"))?;
+        let status = resp.status();
+        if !status.is_success() {
+            return Err(format!("检查更新失败，HTTP {status}"));
+        }
+        resp.json::<UpdateInfo>()
+            .await
+            .map_err(|e| format!("更新信息格式错误：{e}"))
+    }
+
+    pub async fn download_update(
+        &self,
+        url: &str,
+        dest: &Path,
+        expected_md5: &str,
+    ) -> Result<(), String> {
+        use tokio::io::AsyncWriteExt;
+
+        if let Some(parent) = dest.parent() {
+            tokio::fs::create_dir_all(parent)
+                .await
+                .map_err(|e| format!("创建更新目录失败：{e}"))?;
+        }
+        let part = dest.with_extension("exe.part");
+        let _ = tokio::fs::remove_file(&part).await;
+
+        let result: Result<(), String> = async {
+            let mut resp = self
+                .http
+                .get(url)
+                .send()
+                .await
+                .map_err(|e| format!("下载更新失败：{e}"))?;
+            let status = resp.status();
+            if !status.is_success() {
+                return Err(format!("下载更新失败，HTTP {status}"));
+            }
+            let mut file = tokio::fs::File::create(&part)
+                .await
+                .map_err(|e| format!("创建更新文件失败：{e}"))?;
+            let mut written = 0u64;
+            while let Some(chunk) = resp
+                .chunk()
+                .await
+                .map_err(|e| format!("下载更新失败：{e}"))?
+            {
+                if chunk.is_empty() {
+                    continue;
+                }
+                file.write_all(&chunk)
+                    .await
+                    .map_err(|e| format!("写入更新文件失败：{e}"))?;
+                written += chunk.len() as u64;
+            }
+            file.flush()
+                .await
+                .map_err(|e| format!("写入更新文件失败：{e}"))?;
+            if written < 1024 * 1024 {
+                return Err("更新文件不完整".to_string());
+            }
+            if !expected_md5.trim().is_empty() {
+                let bytes = tokio::fs::read(&part)
+                    .await
+                    .map_err(|e| format!("读取更新文件失败：{e}"))?;
+                let actual = format!("{:x}", md5::compute(bytes));
+                if !actual.eq_ignore_ascii_case(expected_md5.trim()) {
+                    return Err("更新文件校验失败".to_string());
+                }
+            }
+            tokio::fs::rename(&part, dest)
+                .await
+                .map_err(|e| format!("保存更新文件失败：{e}"))?;
+            Ok(())
+        }
+        .await;
+
+        if result.is_err() {
+            let _ = tokio::fs::remove_file(&part).await;
+        }
+        result
     }
 
     /// 边下载边写盘：每收到一块就落盘并更新进度，播放器可以立刻从最终路径
@@ -690,7 +813,7 @@ impl Api {
         query: Vec<(String, String)>,
         token: &str,
     ) -> Result<T, String> {
-        let url = format!("{BASE_API}{path}");
+        let url = format!("{}{path}", base_api());
         let mut req = self.http.get(&url).header("X-Sync-Token", token);
         if let Some(account) = self.account_header() {
             req = req.header("Authorization", account);
@@ -727,7 +850,7 @@ impl Api {
         body: serde_json::Value,
         token: &str,
     ) -> Result<T, String> {
-        let url = format!("{BASE_API}{path}");
+        let url = format!("{}{path}", base_api());
         let mut builder = self
             .http
             .post(&url)
@@ -861,7 +984,7 @@ impl Api {
 
 impl Api {
     async fn get_jwt<T: DeserializeOwned>(&self, path: &str, token: &str) -> Result<T, String> {
-        let url = format!("{BASE_API}{path}");
+        let url = format!("{}{path}", base_api());
         let req = self
             .http
             .get(&url)
@@ -902,7 +1025,7 @@ impl Api {
         body: serde_json::Value,
         token: &str,
     ) -> Result<T, String> {
-        let url = format!("{BASE_API}{path}");
+        let url = format!("{}{path}", base_api());
         let req = self
             .http
             .post(&url)

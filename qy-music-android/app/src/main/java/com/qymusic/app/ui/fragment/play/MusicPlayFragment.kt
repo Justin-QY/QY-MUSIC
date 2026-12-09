@@ -5,6 +5,7 @@ import android.os.Looper
 import android.util.Log
 import android.view.View
 import android.widget.SeekBar
+import android.content.Intent
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.view.HapticFeedbackConstantsCompat
 import androidx.core.view.ViewCompat
@@ -22,6 +23,7 @@ import com.drake.tooltip.toast
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
 import com.qymusic.app.R
 import com.qymusic.app.base.BaseMusicNavFragment
 import com.qymusic.app.config.Api
@@ -30,10 +32,12 @@ import com.qymusic.app.databinding.FragmentMusicPlayBinding
 import com.qymusic.app.enums.MusicBridge
 import com.qymusic.app.model.ArtistModel
 import com.qymusic.app.model.MusicModel
+import com.qymusic.app.model.MvInfoModel
 import com.qymusic.app.sync.SyncRemoteInfo
 import com.qymusic.app.sync.SyncRepository
 import com.qymusic.app.sync.SyncSnapshot
 import com.qymusic.app.sync.SyncUi
+import com.qymusic.app.ui.activity.MvPlayerActivity
 import com.qymusic.app.ui.fragment.HomeFragmentDirections
 import com.qymusic.app.utils.SpUtils.getRequired
 import com.qymusic.app.utils.SpUtils.put
@@ -83,6 +87,9 @@ class MusicPlayFragment :
 
   /** 别的设备在出声时的播放信息；本机出声时为 null */
   private var remoteInfo: SyncRemoteInfo? = null
+
+  /** 防止连续点击重复请求 MV。 */
+  private var mvRequesting = false
 
   /**
    * 音乐信息
@@ -175,6 +182,7 @@ class MusicPlayFragment :
       mainViewModel.musicModel.collect { musicInfo ->
         if (remoteInfo == null) {
           binding.m = musicInfo
+          updateMvButtonVisibility(musicInfo)
         }
       }
     }
@@ -252,6 +260,10 @@ class MusicPlayFragment :
 
     binding.syncChip.setOnClickListener {
       SyncUi.showDevicePicker(requireContext())
+    }
+
+    binding.btnMv.setOnClickListener {
+      openMv()
     }
 
     binding.btnPlay.setOnClickListener {
@@ -399,6 +411,8 @@ class MusicPlayFragment :
     if (remote == null) {
       if (wasRemote) {
         restoreLocal()
+      } else {
+        updateMvButtonVisibility(binding.m)
       }
       return
     }
@@ -428,6 +442,7 @@ class MusicPlayFragment :
       val model = track?.toMusicModel() ?: MusicModel()
       model.currentPosition = remote.positionMs
       binding.m = model
+      updateMvButtonVisibility(model)
       binding.musicSeekbar.max = ((track?.duration ?: 0L) * 1000L).toInt()
       binding.musicSeekbar.progress = remote.positionMs.toInt()
     }
@@ -455,6 +470,7 @@ class MusicPlayFragment :
   /** 出声设备切回本机后，用本机播放器状态重新渲染 */
   private fun restoreLocal() {
     binding.m = mainViewModel.musicModel.value
+    updateMvButtonVisibility(binding.m)
     val controller = _mediaController ?: return
     val duration = controller.duration
     if (duration > 0) {
@@ -497,6 +513,56 @@ class MusicPlayFragment :
     return true
   }
 
+  private fun updateMvButtonVisibility(model: MusicModel?) {
+    binding.btnMv.isVisible = model?.hasMv == 1 && model.mvId.isNotBlank()
+  }
+
+  /**
+   * 打开当前歌曲的 MV。先暂停正在出声的一端，避免视频与音乐同时发声。
+   * 三平台都由服务端统一解析地址，播放页只接收最终可播放的清晰度列表。
+   */
+  private fun openMv() {
+    if (mvRequesting) return
+    val model = binding.m ?: return
+    if (model.hasMv != 1 || model.mvId.isBlank()) return
+
+    if (remoteInfo?.playing == true) {
+      sendSyncCommand("pause")
+    }
+    _mediaController?.pause()
+    mvRequesting = true
+    binding.btnMv.isEnabled = false
+
+    scopeDialog {
+      try {
+        val info = Get<MvInfoModel>(Api.MV_INFO) {
+          addQuery("source", model.source)
+          addQuery("musicId", model.id)
+          addQuery("sourceId", model.sourceId)
+          addQuery("mvId", model.mvId)
+          addQuery("name", model.name)
+          addQuery("artist", model.artist)
+          addQuery("cover", model.pic)
+          when (model.source) {
+            SPConfig.SOURCE_QQ -> addQuery("qqCookie", SPConfig.qqCookie())
+            SPConfig.SOURCE_KUGOU -> addQuery("kgCookie", SPConfig.kugouCookie())
+          }
+        }.await()
+        startActivity(
+          Intent(requireContext(), MvPlayerActivity::class.java).putExtra(
+            MvPlayerActivity.EXTRA_MV_JSON,
+            Json.encodeToString(MvInfoModel.serializer(), info),
+          )
+        )
+      } catch (error: Exception) {
+        toast(error.message ?: "MV 加载失败")
+      } finally {
+        mvRequesting = false
+        if (view != null) binding.btnMv.isEnabled = true
+      }
+    }
+  }
+
   override fun onMusicFavoriteChanged(musicId: Long, isFavorite: Boolean) {
     Log.i(TAG, "onMusicFavoriteChanged: $musicId, isFavorite: $isFavorite")
     super.onMusicFavoriteChanged(musicId, isFavorite)
@@ -528,6 +594,7 @@ class MusicPlayFragment :
     binding.musicSeekbar.setProgress(0, true)
     binding.m =
       mediaItem.mediaMetadata.getMusicInfo() ?: MusicModel(name = getString(R.string.app_name))
+    updateMvButtonVisibility(binding.m)
     scope {
       mainViewModel.updateMusicModel(binding.m!!)
     }

@@ -556,6 +556,13 @@ public class KugouCatalogService {
         if (!release.isBlank()) {
             music.setReleaseDate(release);
         }
+        String mvHash = firstNonBlank(
+                node.path("MvHash").asText(""),
+                node.path("mvhash").asText(""),
+                node.path("mv_hash").asText(""));
+        mvHash = mvHash.toLowerCase();
+        music.setHasMv(mvHash.matches("[0-9a-f]{32}") ? 1 : 0);
+        music.setMvId(music.getHasMv() == 1 ? mvHash : "");
         return music;
     }
 

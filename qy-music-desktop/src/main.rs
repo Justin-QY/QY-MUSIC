@@ -3,6 +3,8 @@
 mod api;
 mod audio;
 mod model;
+#[cfg(windows)]
+mod mv_window;
 mod store;
 mod theme;
 #[cfg(windows)]
@@ -27,6 +29,21 @@ mod web_login {
     }
 }
 
+#[cfg(not(windows))]
+mod mv_window {
+    use crate::model::MvInfo;
+
+    pub struct Session;
+
+    impl Session {
+        pub fn close(&self) {}
+    }
+
+    pub fn start(_info: &MvInfo) -> Result<Session, String> {
+        Err("MV 播放仅支持 Windows".to_string())
+    }
+}
+
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -43,11 +60,14 @@ use egui::{
 use api::Api;
 use audio::{AudioCmd, AudioStatus};
 use model::{
-    Account, AccountAuth, CredentialDto, LxScript, LxStatus, Music, MusicRank, Page, PlayInfo,
-    PlayList, SyncQueue, SyncSnapshot, SyncTrack,
+    Account, AccountAuth, CredentialDto, LxScript, LxStatus, Music, MusicRank, MvInfo, Page,
+    PlayInfo, PlayList, SyncQueue, SyncSnapshot, SyncTrack, UpdateInfo,
 };
 use store::{audio_cache_dir, audio_cache_marker, trim_audio_cache, PlatformAccount, Store};
 use theme::{Icon, Palette, ACCENT};
+
+const DESKTOP_VERSION: &str = env!("CARGO_PKG_VERSION");
+const DESKTOP_BUILD_CODE: u64 = 103;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PageKind {
@@ -143,6 +163,11 @@ enum Msg {
     LxScripts(Vec<LxScript>),
     LxToast(String),
     LxTest(api::LxTestItem),
+    MvReady(MvInfo),
+    MvFailed(String),
+    DesktopUpdate(UpdateInfo),
+    DesktopUpdateFailed(String),
+    DesktopUpdateDownloaded(PathBuf),
     SearchFailed,
     SyncSnapshot(SyncSnapshot),
     SyncQueue(SyncQueue),
@@ -437,6 +462,11 @@ struct App {
 
     web_login: Option<WebLoginSession>,
     web_login_pending: Option<String>,
+    mv_window: Option<mv_window::Session>,
+    mv_loading: bool,
+    desktop_update: Option<UpdateInfo>,
+    desktop_update_checking: bool,
+    desktop_update_downloading: bool,
     lx_status: Option<LxStatus>,
     lx_scripts: Vec<LxScript>,
     lx_loaded: bool,
@@ -501,7 +531,7 @@ fn new_account_security_code() -> String {
 
     const ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     let mut rng = rand::thread_rng();
-    (0..6)
+    (0..4)
         .map(|_| ALPHABET[rng.gen_range(0..ALPHABET.len())] as char)
         .collect()
 }
@@ -595,6 +625,11 @@ impl App {
             textures,
             web_login: None,
             web_login_pending: None,
+            mv_window: None,
+            mv_loading: false,
+            desktop_update: None,
+            desktop_update_checking: false,
+            desktop_update_downloading: false,
             lx_status: None,
             lx_scripts: Vec::new(),
             lx_loaded: false,
@@ -652,6 +687,59 @@ impl App {
 
     fn save_store(&self) {
         self.store.save();
+    }
+
+    fn check_desktop_update(&mut self) {
+        if self.desktop_update_checking || self.desktop_update_downloading {
+            return;
+        }
+        self.desktop_update_checking = true;
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        self.rt.spawn(async move {
+            let message = match api.latest_update().await {
+                Ok(info) => Msg::DesktopUpdate(info),
+                Err(error) => Msg::DesktopUpdateFailed(error),
+            };
+            let _ = tx.send(message);
+        });
+    }
+
+    fn download_desktop_update(&mut self) {
+        let Some(info) = self.desktop_update.clone() else {
+            return;
+        };
+        if self.desktop_update_downloading {
+            return;
+        }
+        let url = info.desktop_url.clone();
+        if url.trim().is_empty() {
+            self.toast("更新下载地址不可用");
+            return;
+        }
+        let file_name = url
+            .split('?')
+            .next()
+            .and_then(|value| value.rsplit('/').next())
+            .filter(|value| {
+                let name = value.to_ascii_lowercase();
+                name.ends_with(".zip") || name.ends_with(".exe")
+            })
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("QY-MUSIC-Desktop-{}.zip", info.version_name));
+        let dir = dirs::download_dir().unwrap_or_else(std::env::temp_dir);
+        let path = dir.join(file_name);
+        self.desktop_update_downloading = true;
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        let expected_md5 = info.desktop_md5.clone();
+        self.rt.spawn(async move {
+            let message = match api.download_update(&url, &path, &expected_md5).await {
+                Ok(()) => Msg::DesktopUpdateDownloaded(path),
+                Err(error) => Msg::DesktopUpdateFailed(error),
+            };
+            let _ = tx.send(message);
+        });
     }
 
     // ------------------------------------------------------------------ 跨设备同步
@@ -1319,7 +1407,7 @@ impl App {
 
     fn account_security_ready(&self) -> bool {
         let input = self.account_security_input.trim();
-        input.chars().count() == 6 && input.eq_ignore_ascii_case(&self.account_security_code)
+        input.chars().count() == 4 && input.eq_ignore_ascii_case(&self.account_security_code)
     }
 
     fn account_logout(&mut self) {
@@ -2217,6 +2305,31 @@ impl App {
         });
     }
 
+    fn open_mv(&mut self, music: Music) {
+        self.mv_loading = true;
+        if self
+            .remote_playback()
+            .map(|(_, _, playing, _)| playing)
+            .unwrap_or_else(|| self.is_playing())
+        {
+            self.toggle_play();
+        }
+        let qq_cookie = self.store.qq.cookie.clone();
+        let kg_cookie = self.store.kugou.cookie.clone();
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        self.rt.spawn(async move {
+            match api.mv_info(&music, &qq_cookie, &kg_cookie).await {
+                Ok(info) => {
+                    let _ = tx.send(Msg::MvReady(info));
+                }
+                Err(error) => {
+                    let _ = tx.send(Msg::MvFailed(error));
+                }
+            }
+        });
+    }
+
     fn is_playing(&self) -> bool {
         self.player
             .status
@@ -2631,6 +2744,51 @@ impl App {
                     self.lx_testing = false;
                 }
             }
+            Msg::MvReady(info) => {
+                self.mv_loading = false;
+                match mv_window::start(&info) {
+                    Ok(session) => {
+                        if let Some(old) = self.mv_window.replace(session) {
+                            old.close();
+                        }
+                    }
+                    Err(error) => self.toast(error),
+                }
+            }
+            Msg::MvFailed(error) => {
+                self.mv_loading = false;
+                self.toast(error);
+            }
+            Msg::DesktopUpdate(info) => {
+                self.desktop_update_checking = false;
+                if info.version_code > DESKTOP_BUILD_CODE {
+                    self.toast(format!("发现桌面版 {}", info.version_name));
+                    self.desktop_update = Some(info);
+                } else {
+                    self.desktop_update = None;
+                    self.toast("当前已是最新版本");
+                }
+            }
+            Msg::DesktopUpdateFailed(error) => {
+                self.desktop_update_checking = false;
+                self.desktop_update_downloading = false;
+                self.toast(error);
+            }
+            Msg::DesktopUpdateDownloaded(path) => {
+                self.desktop_update_downloading = false;
+                self.toast("更新已下载到下载目录");
+                #[cfg(windows)]
+                {
+                    let _ = std::process::Command::new("explorer")
+                        .arg("/select,")
+                        .arg(path)
+                        .spawn();
+                }
+                #[cfg(not(windows))]
+                {
+                    let _ = path;
+                }
+            }
             Msg::CloudEvent {
                 platform,
                 cookie,
@@ -2913,7 +3071,11 @@ impl App {
 
                 ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
                     ui.add_space(10.0);
-                    ui.label(RichText::new("v1.0.56 · Windows").size(10.5).color(p.weak));
+                    ui.label(
+                        RichText::new(format!("v{DESKTOP_VERSION} · Windows"))
+                            .size(10.5)
+                            .color(p.weak),
+                    );
                     ui.add_space(8.0);
                     ui.separator();
                 });
@@ -3954,6 +4116,7 @@ impl App {
         }
 
         ui.add_space(12.0);
+        let desktop_update = self.desktop_update.clone();
         theme::card(ui, |ui| {
             ui.label(theme::title_rich("播放音源", 16.0).color(p.text));
             ui.add_space(4.0);
@@ -4239,9 +4402,11 @@ impl App {
             ui.label(theme::title_rich("关于", 16.0).color(p.text));
             ui.add_space(6.0);
             ui.label(
-                RichText::new("QY MUSIC 桌面版 v1.0.56（build 102）")
-                    .size(13.0)
-                    .color(p.text),
+                RichText::new(format!(
+                    "QY MUSIC 桌面版 v{DESKTOP_VERSION}（build {DESKTOP_BUILD_CODE}）"
+                ))
+                .size(13.0)
+                .color(p.text),
             );
             ui.add_space(4.0);
             ui.label(
@@ -4252,12 +4417,58 @@ impl App {
                 .color(p.weak),
             );
             ui.label(
-                RichText::new(
-                    "播放音源可选择官方与落雪 LX 脚本；不包含后台播放服务、系统媒体通知、Shizuku / 超级岛、APK 更新。",
-                )
-                .size(12.0)
-                .color(p.weak),
+                RichText::new("播放音源可选择官方与落雪 LX 脚本；桌面端支持在线检查与下载更新。")
+                    .size(12.0)
+                    .color(p.weak),
             );
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                let check_label = if self.desktop_update_checking {
+                    "正在检查…"
+                } else {
+                    "检查更新"
+                };
+                if ui
+                    .add_enabled(
+                        !self.desktop_update_checking && !self.desktop_update_downloading,
+                        egui::Button::new(check_label),
+                    )
+                    .clicked()
+                {
+                    self.check_desktop_update();
+                }
+                if let Some(info) = desktop_update.as_ref() {
+                    let label = if self.desktop_update_downloading {
+                        "正在下载…"
+                    } else {
+                        "下载更新"
+                    };
+                    if ui
+                        .add_enabled(
+                            !self.desktop_update_checking && !self.desktop_update_downloading,
+                            egui::Button::new(label),
+                        )
+                        .clicked()
+                    {
+                        self.download_desktop_update();
+                    }
+                    ui.label(
+                        RichText::new(format!(
+                            "新版 {} · {:.1} MB",
+                            info.version_name,
+                            info.desktop_size as f64 / 1024.0 / 1024.0
+                        ))
+                        .size(12.0)
+                        .color(p.weak),
+                    );
+                }
+            });
+            if let Some(info) = desktop_update.as_ref() {
+                if !info.changelog.trim().is_empty() {
+                    ui.add_space(6.0);
+                    ui.label(RichText::new(&info.changelog).size(12.0).color(p.weak));
+                }
+            }
         });
         ui.add_space(8.0);
     }
@@ -4732,7 +4943,7 @@ impl App {
                         },
                     );
 
-                    // ---- 右侧：出声设备 / 队列 / 歌词 / 音量
+                    // ---- 右侧：MV / 出声设备 / 队列 / 歌词 / 音量
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
                         let device_active = is_remote || self.device_picker_open;
@@ -4749,6 +4960,24 @@ impl App {
                             self.queue_open = !self.queue_open;
                             if self.queue_open {
                                 self.lyrics_open = false;
+                            }
+                        }
+                        let mv_track = remote_track
+                            .as_ref()
+                            .map(SyncTrack::to_music)
+                            .or_else(|| music.clone());
+                        if mv_track.as_ref().is_some_and(|track| track.has_mv) {
+                            let response =
+                                theme::icon_button(ui, Icon::Video, 34.0, self.mv_loading)
+                                    .on_hover_text(if self.mv_loading {
+                                        "正在获取 MV"
+                                    } else {
+                                        "播放 MV"
+                                    });
+                            if response.clicked() && !self.mv_loading {
+                                if let Some(track) = mv_track {
+                                    self.open_mv(track);
+                                }
                             }
                         }
                         if theme::icon_button(ui, Icon::Lyrics, 34.0, self.lyrics_open)
@@ -5914,7 +6143,7 @@ fn account_security_field(
                         egui::TextEdit::singleline(input)
                             .frame(false)
                             .hint_text("输入验证码")
-                            .char_limit(6)
+                            .char_limit(4)
                             .font(FontId::proportional(13.5))
                             .desired_width(f32::INFINITY),
                     )
@@ -5929,7 +6158,7 @@ fn account_security_field(
         }
     });
 
-    let complete = input.chars().count() == 6;
+    let complete = input.chars().count() == 4;
     let valid = complete && input.eq_ignore_ascii_case(code);
     if complete && !valid {
         *error = true;
@@ -6656,6 +6885,11 @@ fn main() -> eframe::Result<()> {
         if args.next().as_deref() == Some("--web-login") {
             let platform = args.next().unwrap_or_else(|| "netease".to_string());
             web_login::run_child(&platform);
+        }
+        let mut args = std::env::args().skip(1);
+        if args.next().as_deref() == Some("--mv-window") {
+            let payload = args.next().unwrap_or_default();
+            mv_window::run_child(&payload);
         }
     }
     let options = eframe::NativeOptions {

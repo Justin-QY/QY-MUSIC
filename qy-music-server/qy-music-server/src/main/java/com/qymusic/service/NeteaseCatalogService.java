@@ -681,7 +681,9 @@ public class NeteaseCatalogService {
         }
         music.setDuration((int) Math.round(duration / 1000.0));
         music.setHasLossless(true);
-        music.setHasMv(song.path("mv").asInt(0) > 0 ? 1 : 0);
+        long mvId = song.path("mv").asLong(0);
+        music.setHasMv(mvId > 0 ? 1 : 0);
+        music.setMvId(mvId > 0 ? String.valueOf(mvId) : "");
         return music;
     }
 

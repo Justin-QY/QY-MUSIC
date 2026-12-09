@@ -6,10 +6,14 @@ import android.graphics.drawable.ColorDrawable
 import android.view.Gravity
 import android.view.ViewGroup
 import android.view.Window
+import android.view.WindowManager
+import androidx.core.text.HtmlCompat
 import androidx.core.view.isVisible
+import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import com.drake.tooltip.toast
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.qymusic.app.R
 import com.qymusic.app.account.AccountRepository
 import com.qymusic.app.account.CredentialSync
@@ -20,9 +24,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * QY 账号登录 / 注册 / 找回密码弹窗（底部弹出）。
+ * QY 账号登录 / 注册 / 找回密码。
  *
- * 注册与找回密码都要先发邮箱验证码；登录只需要邮箱 + 密码。
+ * 与桌面版使用同一套单列表单：标题随模式切换，登录页通过“忘记密码”进入重置，
+ * 注册页通过底部“创建账户”进入，不再使用占空间的顶部三段切换。
  */
 object AccountSheet {
 
@@ -35,9 +40,8 @@ object AccountSheet {
   private var current: Dialog? = null
 
   fun show(host: Fragment) {
-    if (current?.isShowing == true) {
-      return
-    }
+    if (current?.isShowing == true) return
+
     val context = host.requireContext()
     val view = DialogAccountBinding.inflate(host.layoutInflater)
     val dialog = Dialog(context)
@@ -45,12 +49,10 @@ object AccountSheet {
     dialog.setContentView(view.root)
     dialog.window?.apply {
       setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-      setGravity(Gravity.BOTTOM)
-      setLayout(
-        ViewGroup.LayoutParams.MATCH_PARENT,
-        ViewGroup.LayoutParams.WRAP_CONTENT
-      )
-      setDimAmount(0.45f)
+      addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+      setDimAmount(0.68f)
+      setGravity(Gravity.CENTER)
+      setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
 
     val scope = host.viewLifecycleOwner.lifecycleScope
@@ -67,26 +69,82 @@ object AccountSheet {
       view.tvAccountError.isVisible = false
     }
 
+    fun securityReady(): Boolean = view.securityCode.isValid(view.etSecurity.text)
+
+    fun updateSubmitState() {
+      val email = view.etEmail.text?.toString()?.trim().orEmpty()
+      val password = view.etPassword.text?.toString().orEmpty()
+      val emailCode = view.etCode.text?.toString()?.trim().orEmpty()
+      val emailCodeReady = mode == MODE_LOGIN ||
+        (emailCode.length == 6 && emailCode.all(Char::isDigit))
+      val securityComplete = view.etSecurity.text?.toString()?.trim()?.length == 4
+      val securityValid = securityReady()
+      view.tvSecurityError.isVisible = securityComplete && !securityValid
+      view.btnAccountSubmit.isEnabled = !busy &&
+        view.checkTerms.isChecked &&
+        email.isNotBlank() &&
+        password.length in 6..64 &&
+        emailCodeReady &&
+        securityValid
+    }
+
+    fun clearEditableFields() {
+      view.etPassword.text?.clear()
+      view.etCode.text?.clear()
+      view.etSecurity.text?.clear()
+      view.tvSecurityError.isVisible = false
+      view.securityCode.refresh()
+      updateSubmitState()
+    }
+
     fun applyMode() {
-      val needCode = mode != MODE_LOGIN
-      view.groupCode.isVisible = needCode
+      view.groupCode.isVisible = mode != MODE_LOGIN
+      view.btnForgotPassword.isVisible = mode == MODE_LOGIN
       view.tvAccountTitle.text = when (mode) {
-        MODE_LOGIN -> "登录 QY MUSIC"
-        MODE_REGISTER -> "注册 QY MUSIC"
+        MODE_LOGIN -> "账户登录"
+        MODE_REGISTER -> "账户注册"
         else -> "找回密码"
       }
+      view.tvPasswordLabel.text = if (mode == MODE_RESET) "新密码" else "密码"
       view.btnAccountSubmit.text = when (mode) {
         MODE_LOGIN -> "登录"
         MODE_REGISTER -> "注册并登录"
         else -> "重置密码"
       }
-      view.tilPassword.hint = if (mode == MODE_RESET) "新密码（6~64 位）" else "密码（6~64 位）"
+      when (mode) {
+        MODE_REGISTER -> {
+          view.tvSwitchHint.text = "已有账户"
+          view.btnSwitchMode.text = "直接登录"
+        }
+        MODE_RESET -> {
+          view.tvSwitchHint.text = "想起密码了"
+          view.btnSwitchMode.text = "返回登录"
+        }
+        else -> {
+          view.tvSwitchHint.text = "新用户"
+          view.btnSwitchMode.text = "创建账户"
+        }
+      }
       clearError()
+      updateSubmitState()
     }
 
-    fun setLoading(loading: Boolean) {
-      view.btnAccountSubmit.isEnabled = !loading
-      view.btnSendCode.isEnabled = !loading && cooldownJob == null
+    fun switchMode(target: Int) {
+      mode = target
+      clearEditableFields()
+      applyMode()
+    }
+
+    fun showTerms() {
+      val content = host.getString(R.string.terms_content) +
+        "<br><br>" + host.getString(R.string.privacy_content)
+      MaterialAlertDialogBuilder(context)
+        .setTitle("用户协议和隐私政策")
+        .setMessage(
+          HtmlCompat.fromHtml(content, HtmlCompat.FROM_HTML_MODE_LEGACY),
+        )
+        .setPositiveButton("关闭", null)
+        .show()
     }
 
     fun startCooldown() {
@@ -100,24 +158,39 @@ object AccountSheet {
           left--
         }
         view.btnSendCode.text = "获取验证码"
-        view.btnSendCode.isEnabled = true
+        view.btnSendCode.isEnabled = !busy
         cooldownJob = null
       }
     }
 
-    view.toggleAccountMode.addOnButtonCheckedListener { _, checkedId, isChecked ->
-      if (!isChecked) {
-        return@addOnButtonCheckedListener
+    view.etEmail.doAfterTextChanged { clearError(); updateSubmitState() }
+    view.etPassword.doAfterTextChanged { clearError(); updateSubmitState() }
+    view.etCode.doAfterTextChanged { clearError(); updateSubmitState() }
+    view.etSecurity.doAfterTextChanged { editable ->
+      val original = editable?.toString().orEmpty()
+      val normalized = original.uppercase()
+        .filter(Char::isLetterOrDigit)
+        .take(4)
+      if (normalized != original) {
+        editable?.replace(0, editable.length, normalized)
+        return@doAfterTextChanged
       }
-      mode = when (checkedId) {
-        R.id.btn_mode_register -> MODE_REGISTER
-        R.id.btn_mode_reset -> MODE_RESET
-        else -> MODE_LOGIN
-      }
-      applyMode()
+      clearError()
+      updateSubmitState()
     }
-    view.toggleAccountMode.check(R.id.btn_mode_login)
-    applyMode()
+    view.checkTerms.setOnCheckedChangeListener { _, _ -> clearError(); updateSubmitState() }
+    view.securityCode.setOnClickListener {
+      view.securityCode.refresh()
+      view.etSecurity.text?.clear()
+      view.tvSecurityError.isVisible = false
+      updateSubmitState()
+    }
+
+    view.btnForgotPassword.setOnClickListener { switchMode(MODE_RESET) }
+    view.btnSwitchMode.setOnClickListener {
+      switchMode(if (mode == MODE_LOGIN) MODE_REGISTER else MODE_LOGIN)
+    }
+    view.btnTerms.setOnClickListener { showTerms() }
 
     view.btnSendCode.setOnClickListener {
       val email = view.etEmail.text?.toString()?.trim().orEmpty()
@@ -142,27 +215,38 @@ object AccountSheet {
     }
 
     view.btnAccountSubmit.setOnClickListener {
-      if (busy) {
-        return@setOnClickListener
-      }
+      if (busy) return@setOnClickListener
       val email = view.etEmail.text?.toString()?.trim().orEmpty()
       val password = view.etPassword.text?.toString().orEmpty()
       val code = view.etCode.text?.toString()?.trim().orEmpty()
-      if (email.isBlank()) {
-        showError("请输入邮箱")
-        return@setOnClickListener
+
+      when {
+        email.isBlank() -> {
+          showError("请输入邮箱")
+          return@setOnClickListener
+        }
+        password.length !in 6..64 -> {
+          showError("密码长度需在 6~64 位")
+          return@setOnClickListener
+        }
+        mode != MODE_LOGIN && code.length != 6 -> {
+          showError("请输入 6 位邮箱验证码")
+          return@setOnClickListener
+        }
+        !securityReady() -> {
+          view.tvSecurityError.isVisible = true
+          return@setOnClickListener
+        }
+        !view.checkTerms.isChecked -> {
+          showError("请先阅读并同意用户协议和隐私政策")
+          return@setOnClickListener
+        }
       }
-      if (password.length < 6 || password.length > 64) {
-        showError("密码长度需在 6~64 位")
-        return@setOnClickListener
-      }
-      if (mode != MODE_LOGIN && code.isBlank()) {
-        showError("请输入邮箱验证码")
-        return@setOnClickListener
-      }
+
       clearError()
       busy = true
-      setLoading(true)
+      view.btnSendCode.isEnabled = false
+      updateSubmitState()
       scope.launch {
         val result = runCatching {
           when (mode) {
@@ -175,14 +259,13 @@ object AccountSheet {
           }
         }
         busy = false
-        setLoading(false)
+        view.btnSendCode.isEnabled = cooldownJob == null
+        updateSubmitState()
         result
           .onSuccess { auth ->
             if (auth == null) {
               toast("密码已重置，请用新密码登录")
-              view.etPassword.text?.clear()
-              view.etCode.text?.clear()
-              view.toggleAccountMode.check(R.id.btn_mode_login)
+              switchMode(MODE_LOGIN)
             } else {
               toast("已登录 ${auth.email}")
               CredentialSync.downloadAll()
@@ -190,19 +273,33 @@ object AccountSheet {
               dialog.dismiss()
             }
           }
-          .onFailure { showError(it.message ?: "操作失败，请稍后再试") }
+          .onFailure {
+            showError(it.message ?: "操作失败，请稍后再试")
+            view.securityCode.refresh()
+            view.etSecurity.text?.clear()
+          }
       }
     }
 
-    view.btnAccountCancel.setOnClickListener { dialog.dismiss() }
+    view.btnAccountClose.setOnClickListener { dialog.dismiss() }
+    applyMode()
 
     current = dialog
     dialog.setOnDismissListener {
       cooldownJob?.cancel()
-      if (current === dialog) {
-        current = null
-      }
+      if (current === dialog) current = null
     }
     dialog.show()
+
+    val metrics = context.resources.displayMetrics
+    val width = minOf(
+      (metrics.widthPixels * 0.92f).toInt(),
+      (440f * metrics.density).toInt(),
+    )
+    val height = minOf(
+      (metrics.heightPixels * 0.90f).toInt(),
+      (650f * metrics.density).toInt(),
+    )
+    dialog.window?.setLayout(width, height)
   }
 }

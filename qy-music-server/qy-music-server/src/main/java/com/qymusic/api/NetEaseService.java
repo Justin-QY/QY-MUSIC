@@ -151,6 +151,11 @@ public interface NetEaseService {
                    @Query("kv") int kv,
                    @Query("tv") int tv);
 
+    /** MV 详情，data.brs 中包含各清晰度的 MP4 地址。 */
+    @GET("mv/detail")
+    @Headers({REFERER_HEADER, UA_HEADER})
+    JsonNode mvDetail(@Query("id") long id);
+
     // ------------------------------------------------------------------ 登录用户（Cookie）
 
     /**

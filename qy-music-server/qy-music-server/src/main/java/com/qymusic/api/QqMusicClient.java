@@ -404,6 +404,81 @@ public class QqMusicClient {
         }
     }
 
+    /**
+     * 搜索 MV。QQ musicu 的 MV 类型为 4，结果位于 body.mv.list。
+     */
+    public JsonNode mvSearch(String keyword, int page, int size) {
+        ObjectNode param = MAPPER.createObjectNode();
+        param.put("searchid", newSearchId());
+        param.put("query", keyword == null ? "" : keyword.trim());
+        param.put("search_type", 4);
+        param.put("num_per_page", Math.min(30, Math.max(1, size)));
+        param.put("page_num", Math.max(1, page));
+        param.put("highlight", false);
+        param.put("grp", true);
+        return post(11, 0, "music.search.SearchCgiService",
+                "DoSearchForQQMusicDesktop", param, null);
+    }
+
+    /**
+     * MV 播放地址。data[vid].mp4 按清晰度返回多个地址。
+     */
+    public JsonNode mvUrls(String vid, String cookie) {
+        if (vid == null || vid.isBlank()) {
+            return null;
+        }
+        ObjectNode param = MAPPER.createObjectNode();
+        param.putArray("vids").add(vid);
+        param.put("request_typet", 10001);
+        JsonNode data = post(24, 4_747_474, "gosrf.Stream.MvUrlProxy",
+                "GetMvUrls", param, cookie);
+        return data == null ? null : data.path(vid);
+    }
+
+    /**
+     * 腾讯视频公共地址。QQ 音乐 MV 使用同一套 vid；部分服务器地区访问
+     * gosrf.Stream.MvUrlProxy 会返回空地址，此时用该接口作为无 Cookie 回退。
+     */
+    public JsonNode mvVideoInfo(String vid, String definition) {
+        if (vid == null || vid.isBlank()) {
+            return null;
+        }
+        try {
+            String url = "https://vv.video.qq.com/getinfo?vids="
+                    + java.net.URLEncoder.encode(vid, java.nio.charset.StandardCharsets.UTF_8)
+                    + "&platform=101001&otype=json&charge=0&defn="
+                    + java.net.URLEncoder.encode(definition == null ? "shd" : definition,
+                    java.nio.charset.StandardCharsets.UTF_8);
+            Request request = new Request.Builder()
+                    .url(url)
+                    .header("User-Agent", UA)
+                    .header("Referer", "https://y.qq.com/")
+                    .get()
+                    .build();
+            try (Response response = CLIENT.newCall(request).execute()) {
+                if (!response.isSuccessful() || response.body() == null) {
+                    return null;
+                }
+                String raw = response.body().string().trim();
+                if (raw.startsWith("QZOutputJson=")) {
+                    raw = raw.substring("QZOutputJson=".length()).trim();
+                }
+                if (raw.endsWith(";")) {
+                    raw = raw.substring(0, raw.length() - 1).trim();
+                }
+                JsonNode root = MAPPER.readTree(raw);
+                if (root.path("em").asInt(-1) != 0) {
+                    return null;
+                }
+                JsonNode videos = root.path("vl").path("vi");
+                return videos.isArray() && !videos.isEmpty() ? videos.get(0) : null;
+            }
+        } catch (Exception e) {
+            log.warn("QQ腾讯视频地址回退失败 vid={}: {}", vid, e.getMessage());
+            return null;
+        }
+    }
+
     public JsonNode userPlaylists(String cookie, String uin) {
         ObjectNode param = MAPPER.createObjectNode();
         param.put("uin", uin);

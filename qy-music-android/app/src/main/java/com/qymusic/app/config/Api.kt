@@ -61,6 +61,9 @@ object Api {
    */
   const val PLAY_INFO = "/play/info"
 
+  /** 当前歌曲的 MV 信息 */
+  const val MV_INFO = "/mv/info"
+
   /**
    * 歌手列表
    */

@@ -20,4 +20,6 @@ public class SyncTrack {
     private String pic;
     private Long albumId;
     private Long artistId;
+    private Boolean hasMv;
+    private String mvId;
 }

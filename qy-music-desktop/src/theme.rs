@@ -346,6 +346,7 @@ pub enum Icon {
     Volume,
     Queue,
     Lyrics,
+    Video,
     /// 跨设备：显示器 + 手机
     Device,
     Mail,
@@ -508,6 +509,19 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color3
             );
             painter.add(Shape::convex_polygon(
                 vec![pt(0.11, -0.28), pt(0.31, -0.17), pt(0.11, -0.10)],
+                color,
+                Stroke::NONE,
+            ));
+        }
+        Icon::Video => {
+            painter.rect_stroke(
+                Rect::from_min_max(pt(-0.36, -0.25), pt(0.36, 0.25)),
+                CornerRadius::same(3),
+                stroke,
+                StrokeKind::Middle,
+            );
+            painter.add(Shape::convex_polygon(
+                vec![pt(-0.10, -0.15), pt(-0.10, 0.15), pt(0.16, 0.0)],
                 color,
                 Stroke::NONE,
             ));

@@ -18,8 +18,27 @@ fn null_i64<'de, D: Deserializer<'de>>(d: D) -> Result<i64, D::Error> {
     Ok(Option::<i64>::deserialize(d)?.unwrap_or_default())
 }
 
+fn null_u64<'de, D: Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
+    Ok(Option::<u64>::deserialize(d)?.unwrap_or_default())
+}
+
 fn null_bool<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
-    Ok(Option::<bool>::deserialize(d)?.unwrap_or_default())
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Boolish {
+        Bool(bool),
+        Number(i64),
+        Text(String),
+    }
+
+    Ok(match Option::<Boolish>::deserialize(d)? {
+        Some(Boolish::Bool(value)) => value,
+        Some(Boolish::Number(value)) => value != 0,
+        Some(Boolish::Text(value)) => {
+            matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true")
+        }
+        None => false,
+    })
 }
 
 fn null_vec<'de, D, T>(d: D) -> Result<Vec<T>, D::Error>
@@ -56,6 +75,10 @@ pub struct Music {
     pub duration: i64,
     #[serde(default, rename = "hasLossless", deserialize_with = "null_bool")]
     pub has_lossless: bool,
+    #[serde(default, rename = "hasMv", deserialize_with = "null_bool")]
+    pub has_mv: bool,
+    #[serde(default, rename = "mvId", deserialize_with = "null_string")]
+    pub mv_id: String,
     #[serde(default, rename = "albumId", deserialize_with = "null_i64")]
     pub album_id: i64,
     #[serde(default, rename = "artistId", deserialize_with = "null_i64")]
@@ -187,6 +210,52 @@ pub struct PlayInfo {
     pub url: String,
     #[serde(default, deserialize_with = "null_string")]
     pub source: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct UpdateInfo {
+    #[serde(default, rename = "versionCode", deserialize_with = "null_u64")]
+    pub version_code: u64,
+    #[serde(default, rename = "versionName", deserialize_with = "null_string")]
+    pub version_name: String,
+    #[serde(default, rename = "desktopUrl", deserialize_with = "null_string")]
+    pub desktop_url: String,
+    #[serde(default, rename = "desktopSize", deserialize_with = "null_u64")]
+    pub desktop_size: u64,
+    #[serde(default, rename = "desktopMd5", deserialize_with = "null_string")]
+    pub desktop_md5: String,
+    #[serde(default, deserialize_with = "null_string")]
+    pub changelog: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct MvVariant {
+    #[serde(default, deserialize_with = "null_string")]
+    pub label: String,
+    #[serde(default, deserialize_with = "null_string")]
+    pub url: String,
+    #[serde(default, deserialize_with = "null_string")]
+    pub format: String,
+    #[serde(default, deserialize_with = "null_i64")]
+    pub size: i64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct MvInfo {
+    #[serde(default, deserialize_with = "null_string")]
+    pub source: String,
+    #[serde(default, deserialize_with = "null_string")]
+    pub title: String,
+    #[serde(default, deserialize_with = "null_string")]
+    pub artist: String,
+    #[serde(default, deserialize_with = "null_string")]
+    pub cover: String,
+    #[serde(default, deserialize_with = "null_i64")]
+    pub duration: i64,
+    #[serde(default, rename = "mvId", deserialize_with = "null_string")]
+    pub mv_id: String,
+    #[serde(default, deserialize_with = "null_vec")]
+    pub variants: Vec<MvVariant>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -354,6 +423,10 @@ pub struct SyncTrack {
     pub album_id: i64,
     #[serde(default, rename = "artistId", deserialize_with = "null_i64")]
     pub artist_id: i64,
+    #[serde(default, rename = "hasMv", deserialize_with = "null_bool")]
+    pub has_mv: bool,
+    #[serde(default, rename = "mvId", deserialize_with = "null_string")]
+    pub mv_id: String,
 }
 
 impl SyncTrack {
@@ -377,6 +450,8 @@ impl SyncTrack {
             has_lossless: false,
             album_id: self.album_id,
             artist_id: self.artist_id,
+            has_mv: self.has_mv,
+            mv_id: self.mv_id.clone(),
         }
     }
 
@@ -392,6 +467,8 @@ impl SyncTrack {
             pic: m.pic.clone(),
             album_id: m.album_id,
             artist_id: m.artist_id,
+            has_mv: m.has_mv,
+            mv_id: m.mv_id.clone(),
         }
     }
 }
@@ -484,4 +561,39 @@ pub struct CredentialDto {
     pub avatar: String,
     #[serde(default, rename = "updatedAt", deserialize_with = "null_i64")]
     pub updated_at: i64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Music, UpdateInfo};
+
+    #[test]
+    fn has_mv_accepts_boolean_and_numeric_json() {
+        let numeric: Music = serde_json::from_str(r#"{"hasMv":1}"#).unwrap();
+        let disabled: Music = serde_json::from_str(r#"{"hasMv":0}"#).unwrap();
+        let boolean: Music = serde_json::from_str(r#"{"hasMv":true}"#).unwrap();
+
+        assert!(numeric.has_mv);
+        assert!(!disabled.has_mv);
+        assert!(boolean.has_mv);
+    }
+
+    #[test]
+    fn desktop_update_reads_shared_manifest() {
+        let update: UpdateInfo = serde_json::from_str(
+            r#"{
+                "versionCode": 103,
+                "versionName": "1.0.57",
+                "desktopUrl": "https://example.com/QY-MUSIC-Desktop-1.0.57.exe",
+                "desktopSize": 12610048,
+                "desktopMd5": "abc"
+            }"#,
+        )
+        .unwrap();
+
+        assert_eq!(update.version_code, 103);
+        assert_eq!(update.version_name, "1.0.57");
+        assert!(update.desktop_url.ends_with(".exe"));
+        assert_eq!(update.desktop_size, 12_610_048);
+    }
 }

@@ -1,13 +1,13 @@
 # QY MUSIC
 
-一个简洁好用的第三方音乐播放器，包含 Android 客户端、Windows 桌面端与服务端，支持网易云 / QQ 音乐 / 酷狗三曲库、无损音质、歌词与在线更新。
+一个简洁好用的第三方音乐播放器，包含 Android 客户端、Windows 桌面端与服务端，支持网易云 / QQ 音乐 / 酷狗三曲库、无损音质、歌词、MV 与在线更新。
 
 > 仅供个人学习与技术研究使用，请尊重音乐版权，支持正版。
 
 - Android：Kotlin，minSdk 24 / targetSdk 36
 - Windows 桌面：Rust + egui（eframe 0.31）
 - 服务端：Java 17 + Spring Boot 3.5 + MyBatis-Plus + MySQL 8 + Redis 7
-- 当前版本：Android **1.0.56（102）**；桌面 **1.0.56（102）**
+- 当前版本：Android **1.0.57（103）**；桌面 **1.0.57（103）**
 
 ---
 
@@ -85,12 +85,11 @@ keyPassword=******
 
 ## 下载
 
-- **官网**：<https://yy.qyder.com/>
 - **GitHub Releases**：<https://github.com/Justin-QY/QY-MUSIC/releases>
 - **更新信息**：`https://api.qyder.com/app/update.json`
 
 Android 客户端内置更新时优先请求自有服务器，失败会自动切换到 GitHub Release。
-桌面端目前从 GitHub Releases 手动下载。
+桌面端可在设置页在线检查并下载更新。Windows 发行包为 ZIP，请解压后运行，压缩包内需同时保留 `QY-MUSIC-Desktop-*.exe` 与 `WebView2Loader.dll`。
 
 ---
 
@@ -169,8 +168,8 @@ app:
 
 | 平台 | 当前版本 |
 |---|---|
-| Android | 1.0.56（102） |
-| Windows 桌面 | 1.0.56（102） |
+| Android | 1.0.57（103） |
+| Windows 桌面 | 1.0.57（103） |
 
 ---
 

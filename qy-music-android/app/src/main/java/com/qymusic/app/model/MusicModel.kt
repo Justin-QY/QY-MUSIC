@@ -54,6 +54,9 @@ data class MusicModel(
   var hasLossless: Boolean = true,
   @SerialName("hasMv")
   var hasMv: Int = 0,
+  /** 网易云数字 MV ID / QQ 视频 vid / 酷狗 32 位 MV hash */
+  @SerialName("mvId")
+  var mvId: String = "",
   @SerialName("releaseDate")
   var releaseDate: String = "",
   @SerialName("album")

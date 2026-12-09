@@ -20,6 +20,8 @@ data class SyncTrack(
   val pic: String? = null,
   val albumId: Long? = null,
   val artistId: Long? = null,
+  val hasMv: Boolean? = null,
+  val mvId: String? = null,
 ) {
   fun toMusicModel(): MusicModel = MusicModel(
     id = id ?: 0L,
@@ -32,6 +34,8 @@ data class SyncTrack(
     pic = pic.orEmpty(),
     albumId = albumId ?: 0L,
     artistId = artistId ?: 0L,
+    hasMv = if (hasMv == true) 1 else 0,
+    mvId = mvId.orEmpty(),
   )
 
   companion object {
@@ -46,6 +50,8 @@ data class SyncTrack(
       pic = model.pic,
       albumId = model.albumId,
       artistId = model.artistId,
+      hasMv = model.hasMv > 0,
+      mvId = model.mvId,
     )
   }
 }

@@ -415,6 +415,12 @@ public class QqCatalogService {
         int interval = node.path("interval").asInt(0);
         music.setDuration(interval);
         music.setHasLossless(true);
+        String mvVid = node.path("mv").path("vid").asText("");
+        if (mvVid.isBlank()) {
+            mvVid = node.path("video").path("vid").asText("");
+        }
+        music.setHasMv(mvVid.isBlank() ? 0 : 1);
+        music.setMvId(mvVid);
         return music;
     }
 
