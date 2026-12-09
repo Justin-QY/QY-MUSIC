@@ -47,15 +47,15 @@ import com.qymusic.app.utils.DatabaseMigration
 import com.qymusic.app.utils.converter.SerializationConverter
 import java.util.concurrent.TimeUnit
 
-@UnstableApi
 class QYMusicApplication : Application() {
 
   companion object {
     @SuppressLint("StaticFieldLeak")
     lateinit var context: Context
 
-    @Volatile
-    private var mediaCache: SimpleCache? = null
+          @Volatile
+          @androidx.annotation.OptIn(UnstableApi::class)
+          private var mediaCache: SimpleCache? = null
 
     /** 应用级后台任务，不随页面销毁取消（启动预取等） */
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -63,11 +63,12 @@ class QYMusicApplication : Application() {
     fun launchInApp(block: suspend CoroutineScope.() -> Unit): Job = appScope.launch { block() }
 
     /**
-     * 获取（必要时创建）2GB 媒体缓存。
+     * 获取（必要时创建）512 MB 媒体缓存。
      *
      * SimpleCache 构造时会扫描磁盘上的缓存索引，冷启动主线程执行会拖慢首帧；
      * 启动页会在后台线程预热，播放服务随后直接复用同一个实例。
      */
+    @androidx.annotation.OptIn(UnstableApi::class)
     @JvmStatic
     fun getSimpleCache(appContext: Context = context): SimpleCache {
       mediaCache?.let { return it }
@@ -75,7 +76,7 @@ class QYMusicApplication : Application() {
         mediaCache?.let { return it }
         val cache = SimpleCache(
           java.io.File(appContext.cacheDir, "media_cache"),
-          LeastRecentlyUsedCacheEvictor(2028L * 1024 * 1024),
+          LeastRecentlyUsedCacheEvictor(512L * 1024 * 1024),
           StandaloneDatabaseProvider(appContext)
         )
         mediaCache = cache
@@ -113,9 +114,6 @@ class QYMusicApplication : Application() {
     // 媒体缓存不在这里创建：SimpleCache 构造会扫描缓存目录，
     // 改由 SplashActivity 在后台线程预热（见 getSimpleCache）。
 
-    // 安全检查
-    // com.qymusic.app.utils.SecurityManager.check(this)
-
     BRV.modelId = BR.m
     Engine.initialize(this)
     ToastConfig.initialize(this)
@@ -145,13 +143,10 @@ class QYMusicApplication : Application() {
       // 写入超时时间
       writeTimeout(30, TimeUnit.SECONDS)
       setDebug(false) // 账号、Cookie 与备份请求不能进入通用 HTTP 调试日志。
-      // 默认不开启缓存
-      cache(Cache(cacheDir, 1024 * 1024 * 128))
-      // setConverter(GsonConverter())
+      // HTTP 元数据与图片只保留短周期缓存；音频使用上面的独立媒体缓存。
+      cache(Cache(cacheDir, 32L * 1024 * 1024))
       // 设置响应转换器，自动进行序列化和反序列化
       setConverter(SerializationConverter())
-      // 添加日志拦截器
-      // addInterceptor(RefreshTokenInterceptor())
       // 设置请求拦截器
       setRequestInterceptor(
         object : RequestInterceptor {
@@ -169,10 +164,6 @@ class QYMusicApplication : Application() {
             request.addHeader("Timestamp", timestamp)
             request.addHeader("Sign", getSign(timestamp, versionCode.toString()))
 
-            // 统一处理用户凭证
-            /*UserUtils.getToken()?.let {
-              request.addHeader("Authorization", it)
-            }*/
           }
         }
       )
@@ -242,7 +233,6 @@ class QYMusicApplication : Application() {
           }
 
           401 -> {
-            // UserUtils.exitLogin()
             getString(R.string.please_login)
           }
 

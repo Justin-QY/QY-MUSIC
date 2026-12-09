@@ -7,7 +7,7 @@
 - Android：Kotlin，minSdk 24 / targetSdk 36
 - Windows 桌面：Rust + egui（eframe 0.31）
 - 服务端：Java 17 + Spring Boot 3.5 + MyBatis-Plus + MySQL 8 + Redis 7
-- 当前版本：Android **1.0.55（101）**；桌面 **1.0.55（101）**
+- 当前版本：Android **1.0.56（102）**；桌面 **1.0.56（102）**
 
 ---
 
@@ -55,6 +55,7 @@ apk/                 Release APK 存放目录（产物不入库）
 - Android：`qy-music-android/`（源码镜像，开发目录见工作区说明）
 - Windows：[`qy-music-desktop/README.md`](qy-music-desktop/README.md)
 - 服务端：`qy-music-server/`，部署见 `deploy/`
+- 模块边界、源码同步与生成物规则：[`docs/STRUCTURE.md`](docs/STRUCTURE.md)
 
 > 三端源码统一在 `Justin-QY/QY-MUSIC`；原桌面端独立仓库 `Justin-QY/qymusic-desktop` 已停止维护。
 
@@ -168,8 +169,8 @@ app:
 
 | 平台 | 当前版本 |
 |---|---|
-| Android | 1.0.55（101） |
-| Windows 桌面 | 1.0.55（101） |
+| Android | 1.0.56（102） |
+| Windows 桌面 | 1.0.56（102） |
 
 ---
 

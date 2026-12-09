@@ -283,19 +283,14 @@ fn audio_loop(rx: Receiver<AudioCmd>, status: Arc<Mutex<AudioStatus>>) {
                 new_sink.set_volume(volume);
                 new_sink.pause();
                 let load_error: Option<String> = match stream {
-                    // 文件还在下载：从已写入的部分开始解码，后面的数据到了自动接着放。
-                    // 下载中的数据在 `xxx.part` 里，全部下完才会改名成最终文件名，所以这里读 part
-                    Some(state) => {
-                        let mut part = path.clone();
-                        part.set_extension("part");
-                        match GrowingFile::open(&part, state) {
-                            Ok(file) => safe_decoder(BufReader::new(file))
-                                .map(|decoder| new_sink.append(decoder))
-                                .err()
-                                .map(|e| format!("解码音频失败：{e}")),
-                            Err(e) => Some(format!("打开音频失败：{e}")),
-                        }
-                    }
+                    // 文件还在下载：最终缓存文件按已落盘长度增长，直接读取它。
+                    Some(state) => match GrowingFile::open(&path, state) {
+                        Ok(file) => safe_decoder(BufReader::new(file))
+                            .map(|decoder| new_sink.append(decoder))
+                            .err()
+                            .map(|e| format!("解码音频失败：{e}")),
+                        Err(e) => Some(format!("打开音频失败：{e}")),
+                    },
                     None => match File::open(&path) {
                         Ok(file) => safe_decoder(BufReader::new(file))
                             .map(|decoder| new_sink.append(decoder))

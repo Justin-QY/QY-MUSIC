@@ -1,8 +1,13 @@
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
 use crate::model::{Music, PlayList};
+
+const AUDIO_CACHE_LIMIT_BYTES: u64 = 512 * 1024 * 1024;
+const AUDIO_CACHE_MARKER_SUFFIX: &str = ".qypart";
 
 /// 单个云端平台的登录信息（Cookie 只保存在本机）
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -210,4 +215,64 @@ pub fn audio_cache_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
         .join("qymusic-desktop")
         .join("audio")
+}
+
+/// 标记一个音频缓存还没有完整下载。媒体文件本身使用最终路径，
+/// 这样边下边播时解码器可以直接从正在增长的最终文件读取。
+pub fn audio_cache_marker(path: &Path) -> PathBuf {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy())
+        .unwrap_or_default();
+    path.with_file_name(format!("{name}{AUDIO_CACHE_MARKER_SUFFIX}"))
+}
+
+/// 将音频缓存限制在 512 MB。按最后修改时间删除最旧的文件，
+/// `keep` 指向的当前歌曲永远不会被删除。
+pub fn trim_audio_cache(keep: Option<&Path>) -> Result<u64, String> {
+    let dir = audio_cache_dir();
+    let entries = match fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(error) => return Err(format!("读取音频缓存目录失败：{error}")),
+    };
+
+    let keep = keep.and_then(|path| path.canonicalize().ok());
+    let mut files = Vec::new();
+    let mut total = 0_u64;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        if !metadata.is_file() || path.to_string_lossy().ends_with(AUDIO_CACHE_MARKER_SUFFIX) {
+            continue;
+        }
+        total = total.saturating_add(metadata.len());
+        let modified = metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+        let canonical = path.canonicalize().ok();
+        files.push((path, canonical, modified, metadata.len()));
+    }
+    files.sort_by_key(|(_, _, modified, _)| *modified);
+
+    let mut removed = 0_u64;
+    for (path, canonical, _, size) in files {
+        if total <= AUDIO_CACHE_LIMIT_BYTES {
+            break;
+        }
+        if keep.is_some() && canonical.as_ref() == keep.as_ref() {
+            continue;
+        }
+        let marker = audio_cache_marker(&path);
+        match fs::remove_file(&path) {
+            Ok(()) => {
+                let _ = fs::remove_file(marker);
+                total = total.saturating_sub(size);
+                removed = removed.saturating_add(size);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => {}
+        }
+    }
+    Ok(removed)
 }

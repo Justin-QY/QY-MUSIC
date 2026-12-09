@@ -39,8 +39,7 @@ public class WebConfig implements WebMvcConfigurer {
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(jwtTokenInterceptor)
-                .addPathPatterns("/user/**", "/upload/**", "/pollution/**", "/account/**", "/sync/**")
-                .excludePathPatterns("/user/login", "/user/register");
+                    .addPathPatterns("/account/**", "/sync/**");
     }
 
     /**

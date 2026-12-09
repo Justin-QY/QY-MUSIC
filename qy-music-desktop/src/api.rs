@@ -5,9 +5,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::de::DeserializeOwned;
 
 use crate::model::{
-    Account, AccountAuth, AccountInfo, ApiResp, CredentialDto, LxScript, LxStatus, Music,
-    MusicRank, Page, PlayInfo, PlayList, QrCreate, QrPoll, SyncQueue, SyncSnapshot,
+    Account, AccountAuth, ApiResp, CredentialDto, LxScript, LxStatus, Music, MusicRank, Page,
+    PlayInfo, PlayList, QrCreate, QrPoll, SyncQueue, SyncSnapshot,
 };
+use crate::store::audio_cache_marker;
 
 pub const BASE_API: &str = "https://api.qyder.com";
 
@@ -397,9 +398,9 @@ impl Api {
         self.get(&path, query).await
     }
 
-    /// 边下载边写盘：每收到一块就落盘并更新进度，播放器可以立刻从文件里读已写入的部分。
-    ///
-    /// 先写到 `dest.part`，全部下完再改名为 `dest`，避免中途退出后把半截文件当成完整缓存。
+    /// 边下载边写盘：每收到一块就落盘并更新进度，播放器可以立刻从最终路径
+    /// 读取已写入的部分。独立的 `.qypart` 标记用于下次启动时识别并清掉
+    /// 进程中断后留下的未完成缓存。
     pub async fn download_streamed(
         &self,
         url: &str,
@@ -407,91 +408,72 @@ impl Api {
         state: std::sync::Arc<crate::audio::DownloadState>,
     ) -> Result<(), String> {
         use std::sync::atomic::Ordering;
-        let mut resp = self
-            .http
-            .get(url)
-            .send()
-            .await
-            .map_err(|e| format!("请求失败：{e}"))?;
-        let status = resp.status();
-        if !status.is_success() {
-            return Err(format!("下载失败，HTTP {status}"));
-        }
-        if let Some(len) = resp.content_length() {
-            state.total.store(len, Ordering::SeqCst);
-        }
         if let Some(parent) = dest.parent() {
             tokio::fs::create_dir_all(parent)
                 .await
                 .map_err(|e| format!("创建目录失败：{e}"))?;
         }
-        let mut part = dest.to_path_buf();
-        part.set_extension("part");
-        let _ = tokio::fs::remove_file(&part).await;
-        let mut file = tokio::fs::File::create(&part)
+        let marker = audio_cache_marker(dest);
+        let _ = tokio::fs::remove_file(&marker).await;
+        tokio::fs::write(&marker, b"incomplete")
             .await
-            .map_err(|e| format!("创建缓存文件失败：{e}"))?;
-        let mut written = 0u64;
-        loop {
-            let chunk = resp
-                .chunk()
-                .await
-                .map_err(|e| format!("下载音频失败：{e}"))?;
-            let Some(chunk) = chunk else {
-                break;
-            };
-            if chunk.is_empty() {
-                continue;
-            }
-            use tokio::io::AsyncWriteExt;
-            file.write_all(&chunk)
-                .await
-                .map_err(|e| format!("写入缓存失败：{e}"))?;
-            file.flush()
-                .await
-                .map_err(|e| format!("写入缓存失败：{e}"))?;
-            written += chunk.len() as u64;
-            state.len.store(written, Ordering::SeqCst);
-            state.started.store(true, Ordering::SeqCst);
-        }
-        if written < 1024 {
-            let _ = tokio::fs::remove_file(&part).await;
-            return Err("音频地址无效".to_string());
-        }
+            .map_err(|e| format!("创建下载标记失败：{e}"))?;
         let _ = tokio::fs::remove_file(dest).await;
-        tokio::fs::rename(&part, dest)
-            .await
-            .map_err(|e| format!("保存缓存失败：{e}"))?;
-        state.done.store(true, Ordering::SeqCst);
-        Ok(())
-    }
 
-    pub async fn download(&self, url: &str, dest: &Path) -> Result<(), String> {
-        let resp = self
-            .http
-            .get(url)
-            .send()
-            .await
-            .map_err(|e| format!("下载失败：{e}"))?;
-        let status = resp.status();
-        if !status.is_success() {
-            return Err(format!("下载失败：HTTP {status}"));
-        }
-        let bytes = resp
-            .bytes()
-            .await
-            .map_err(|e| format!("下载音频失败：{e}"))?;
-        if bytes.len() < 1024 {
-            return Err("音频地址无效".to_string());
-        }
-        if let Some(parent) = dest.parent() {
-            tokio::fs::create_dir_all(parent)
+        let result: Result<(), String> = async {
+            let mut resp = self
+                .http
+                .get(url)
+                .send()
                 .await
-                .map_err(|e| format!("创建缓存目录失败：{e}"))?;
+                .map_err(|e| format!("请求失败：{e}"))?;
+            let status = resp.status();
+            if !status.is_success() {
+                return Err(format!("下载失败，HTTP {status}"));
+            }
+            if let Some(len) = resp.content_length() {
+                state.total.store(len, Ordering::SeqCst);
+            }
+            let mut file = tokio::fs::File::create(dest)
+                .await
+                .map_err(|e| format!("创建缓存文件失败：{e}"))?;
+            let mut written = 0u64;
+            loop {
+                let chunk = resp
+                    .chunk()
+                    .await
+                    .map_err(|e| format!("下载音频失败：{e}"))?;
+                let Some(chunk) = chunk else {
+                    break;
+                };
+                if chunk.is_empty() {
+                    continue;
+                }
+                use tokio::io::AsyncWriteExt;
+                file.write_all(&chunk)
+                    .await
+                    .map_err(|e| format!("写入缓存失败：{e}"))?;
+                file.flush()
+                    .await
+                    .map_err(|e| format!("写入缓存失败：{e}"))?;
+                written += chunk.len() as u64;
+                state.len.store(written, Ordering::SeqCst);
+                state.started.store(true, Ordering::SeqCst);
+            }
+            if written < 1024 {
+                return Err("音频地址无效".to_string());
+            }
+            Ok(())
         }
-        tokio::fs::write(dest, &bytes)
-            .await
-            .map_err(|e| format!("写入缓存失败：{e}"))?;
+        .await;
+
+        if result.is_err() {
+            let _ = tokio::fs::remove_file(dest).await;
+            let _ = tokio::fs::remove_file(&marker).await;
+            return result;
+        }
+        let _ = tokio::fs::remove_file(&marker).await;
+        state.done.store(true, Ordering::SeqCst);
         Ok(())
     }
 
@@ -777,40 +759,6 @@ impl Api {
         env.data.ok_or_else(|| "接口返回为空".to_string())
     }
 
-    pub async fn sync_create(
-        &self,
-        device_id: &str,
-        device_name: &str,
-    ) -> Result<SyncSnapshot, String> {
-        self.post_json(
-            "/sync/create",
-            serde_json::json!({
-                "deviceId": device_id,
-                "deviceName": device_name,
-                "platform": "windows",
-            }),
-        )
-        .await
-    }
-
-    pub async fn sync_join(
-        &self,
-        device_id: &str,
-        device_name: &str,
-        code: &str,
-    ) -> Result<SyncSnapshot, String> {
-        self.post_json(
-            "/sync/join",
-            serde_json::json!({
-                "deviceId": device_id,
-                "deviceName": device_name,
-                "platform": "windows",
-                "code": code,
-            }),
-        )
-        .await
-    }
-
     pub async fn sync_state(
         &self,
         session_id: &str,
@@ -1030,33 +978,6 @@ impl Api {
         self.post_json(
             "/account/reset-password",
             serde_json::json!({ "email": email, "code": code, "newPassword": new_password }),
-        )
-        .await
-    }
-
-    pub async fn account_info(&self, token: &str) -> Result<AccountInfo, String> {
-        self.get_jwt("/account/info", token).await
-    }
-
-    pub async fn account_change_password(
-        &self,
-        token: &str,
-        old_password: &str,
-        new_password: &str,
-    ) -> Result<String, String> {
-        self.post_jwt(
-            "/account/password",
-            serde_json::json!({ "oldPassword": old_password, "newPassword": new_password }),
-            token,
-        )
-        .await
-    }
-
-    pub async fn account_delete(&self, token: &str, password: &str) -> Result<String, String> {
-        self.post_jwt(
-            "/account/delete",
-            serde_json::json!({ "password": password }),
-            token,
         )
         .await
     }

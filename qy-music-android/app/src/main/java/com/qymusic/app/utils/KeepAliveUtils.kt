@@ -21,11 +21,8 @@ import androidx.core.content.ContextCompat
  */
 object KeepAliveUtils {
 
-  /** 是否已允许忽略电池优化（6.0 以下没有该限制） */
+  /** 是否已允许忽略电池优化 */
   fun isIgnoringBatteryOptimizations(context: Context): Boolean {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
-      return true
-    }
     val powerManager = context.getSystemService(PowerManager::class.java) ?: return true
     return powerManager.isIgnoringBatteryOptimizations(context.packageName)
   }

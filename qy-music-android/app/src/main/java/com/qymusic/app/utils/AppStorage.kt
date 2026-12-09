@@ -3,6 +3,8 @@ package com.qymusic.app.utils
 import android.content.Context
 import com.bumptech.glide.Glide
 import com.qymusic.app.QYMusicApplication
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
 import java.io.File
 
 /**
@@ -73,6 +75,7 @@ object AppStorage {
   // ------------------------------------------------------------------ 清理
 
   /** 清理 media3 音频缓存，正在播放的音频会重新缓存 */
+  @OptIn(UnstableApi::class)
   fun clearAudioCache() {
     runCatching {
       val cache = QYMusicApplication.getSimpleCache()

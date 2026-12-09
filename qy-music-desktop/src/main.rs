@@ -46,7 +46,7 @@ use model::{
     Account, AccountAuth, CredentialDto, LxScript, LxStatus, Music, MusicRank, Page, PlayInfo,
     PlayList, SyncQueue, SyncSnapshot, SyncTrack,
 };
-use store::{audio_cache_dir, PlatformAccount, Store};
+use store::{audio_cache_dir, audio_cache_marker, trim_audio_cache, PlatformAccount, Store};
 use theme::{Icon, Palette, ACCENT};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -322,7 +322,6 @@ struct SyncClient {
     socket_up: bool,
     busy: bool,
     error: Option<String>,
-    join_code: String,
 }
 
 struct LrcLine {
@@ -2152,11 +2151,13 @@ impl App {
                 }
             };
             let path = audio_cache_path(&play_music, &info);
+            let marker = audio_cache_marker(&path);
+            if marker.exists() {
+                let _ = tokio::fs::remove_file(&path).await;
+                let _ = tokio::fs::remove_file(&marker).await;
+            }
             if !path.exists() {
-                if let Err(e) = api.download(&info.url, &path).await {
-                    fail(e);
-                    return;
-                }
+                let _ = trim_audio_cache(None);
             }
             let duration = if info.duration > 0 {
                 info.duration as f64
@@ -2182,6 +2183,8 @@ impl App {
                             token: failed_token,
                             error: e,
                         });
+                    } else {
+                        let _ = trim_audio_cache(Some(&dest));
                     }
                 });
                 let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
@@ -2910,7 +2913,7 @@ impl App {
 
                 ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
                     ui.add_space(10.0);
-                    ui.label(RichText::new("v1.0.55 · Windows").size(10.5).color(p.weak));
+                    ui.label(RichText::new("v1.0.56 · Windows").size(10.5).color(p.weak));
                     ui.add_space(8.0);
                     ui.separator();
                 });
@@ -4236,7 +4239,7 @@ impl App {
             ui.label(theme::title_rich("关于", 16.0).color(p.text));
             ui.add_space(6.0);
             ui.label(
-                RichText::new("QY MUSIC 桌面版 v1.0.55（build 101）")
+                RichText::new("QY MUSIC 桌面版 v1.0.56（build 102）")
                     .size(13.0)
                     .color(p.text),
             );

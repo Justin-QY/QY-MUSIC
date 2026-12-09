@@ -1,4 +1,4 @@
-﻿spring:
+spring:
   application:
     name: qy-music
   profiles:
@@ -47,12 +47,6 @@ api:
   auth:
     salt: QYMusicNativeSalt
 
-# 涓婁紶閰嶇疆
-upload:
-  url: https://img.ink/api/upload # 涓婁紶鍦板潃
-  token: ${UPLOAD_TOKEN:} # 涓婁紶 token锛屾寜闇€閫氳繃鐜鍙橀噺娉ㄥ叆
-
-# mybatis-plus 閰嶇疆
 mybatis-plus:
   global-config:
     db-config:

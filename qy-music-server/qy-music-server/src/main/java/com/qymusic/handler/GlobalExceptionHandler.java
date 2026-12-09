@@ -12,7 +12,6 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import com.qymusic.constant.MessageConstant;
 import com.qymusic.exception.BusinessException;
-import com.qymusic.exception.IdempotentException;
 import com.qymusic.exception.RateLimitException;
 import com.qymusic.result.Result;
 
@@ -69,15 +68,6 @@ public class GlobalExceptionHandler {
     public Result<Void> handleRateLimitException(RateLimitException e) {
         log.warn("触发限流: {}", e.getMessage());
         return Result.error(MessageConstant.TOO_MONEY_REQUEST);
-    }
-
-    /**
-     * 处理幂等性校验异常
-     */
-    @ExceptionHandler(IdempotentException.class)
-    public Result<Void> handleIdempotentException(IdempotentException e) {
-        log.warn("幂等性校验失败: {}", e.getMessage());
-        return Result.error(e.getMessage());
     }
 
     /**

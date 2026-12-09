@@ -1,6 +1,5 @@
 package com.qymusic.filter;
 
-import ch.qos.logback.core.util.MD5Util;
 import jakarta.servlet.*;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -9,9 +8,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.util.DigestUtils;
 import org.springframework.util.StringUtils;
-import org.springframework.web.server.WebFilter;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 
 /**
  * Api 认证
@@ -33,7 +32,7 @@ public class ApiAuthFilter implements Filter {
     @Override
     public void doFilter(ServletRequest servletRequest, ServletResponse servletResponse, FilterChain filterChain) throws IOException, ServletException {
 
-        if (profile.equals("dev")) {
+        if ("dev".equals(profile)) {
             filterChain.doFilter(servletRequest, servletResponse);
             return;
         }
@@ -51,26 +50,31 @@ public class ApiAuthFilter implements Filter {
         }
 
         String sign = request.getHeader("Sign");
-        if (!StringUtils.hasText(sign)) {
-            response.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+        String timestamp = request.getHeader("Timestamp");
+        String version = request.getHeader("Version");
+        if (!StringUtils.hasText(sign) || !StringUtils.hasText(timestamp) || !StringUtils.hasText(version)) {
+            writeError(response, HttpServletResponse.SC_UNAUTHORIZED, "缺少请求认证信息");
             return;
         }
 
-        String timestamp = request.getHeader("Timestamp");
-        long timestampLong = Long.parseLong(timestamp);
-        if (System.currentTimeMillis() - timestampLong > 10 * 1000L) {
-            response.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
-            response.setContentType("text/html;charset=utf-8");
-            response.getWriter().write("<h1 style='font-size: 100px;'>来呀来呀充八万</h1>");
+        long timestampLong;
+        try {
+            timestampLong = Long.parseLong(timestamp);
+        } catch (NumberFormatException exception) {
+            writeError(response, HttpServletResponse.SC_UNAUTHORIZED, "请求时间戳无效");
             return;
         }
-        String version = request.getHeader("Version");
-        String currentSign = DigestUtils.md5DigestAsHex((SALT + timestamp + version).getBytes());
+        long now = System.currentTimeMillis();
+        if (timestampLong <= 0 || timestampLong > now + 10_000L || now - timestampLong > 10_000L) {
+            writeError(response, HttpServletResponse.SC_UNAUTHORIZED, "请求时间戳已过期");
+            return;
+        }
+        String currentSign = DigestUtils.md5DigestAsHex(
+                (SALT + timestamp + version).getBytes(StandardCharsets.UTF_8)
+        );
 
         if (!currentSign.equalsIgnoreCase(sign)) {
-            response.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
-            response.setContentType("text/html;charset=utf-8");
-            response.getWriter().write("<h1 style='font-size: 100px;'>来呀来呀充八万</h1>");
+            writeError(response, HttpServletResponse.SC_UNAUTHORIZED, "请求签名无效");
             return;
         }
 
@@ -89,5 +93,13 @@ public class ApiAuthFilter implements Filter {
         }
 
         filterChain.doFilter(servletRequest, servletResponse);
-     }
+    }
+
+    private void writeError(HttpServletResponse response, int status, String message) throws IOException {
+        response.setStatus(status);
+        response.setContentType("application/json;charset=utf-8");
+        response.getWriter().write(
+                "{\"code\":" + status + ",\"msg\":\"" + message + "\",\"data\":null}"
+        );
+    }
 }

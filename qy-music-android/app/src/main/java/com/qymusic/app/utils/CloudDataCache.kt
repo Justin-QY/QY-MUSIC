@@ -26,7 +26,7 @@ object CloudDataCache {
 
     private const val TTL_MS = 5 * 60 * 1000L
 
-    /** filesDir 下的缓存目录 */
+    /** cacheDir 下的短期缓存目录；系统空间不足时可安全清理 */
     private const val CACHE_DIR = "cloud_cache"
 
     private data class Entry(val data: List<Any>, val at: Long)
@@ -85,6 +85,7 @@ object CloudDataCache {
         synchronized(store) { store.clear() }
         ioScope.launch {
             runCatching { cacheDir()?.deleteRecursively() }
+        runCatching { legacyCacheDir()?.deleteRecursively() }
         }
     }
 
@@ -93,6 +94,8 @@ object CloudDataCache {
      * 时间戳按文件最后修改时间换算，过期数据依然保留展示，由调用方决定是否刷新。
      */
     fun warmFromDisk() {
+            // 旧版本把缓存放在 filesDir，升级后立即迁移到可清理的 cacheDir。
+        runCatching { legacyCacheDir()?.deleteRecursively() }
         val files = runCatching { cacheDir()?.listFiles() }.getOrNull() ?: return
         val now = System.currentTimeMillis()
         files.forEach { file ->
@@ -120,6 +123,10 @@ object CloudDataCache {
     // ------------------------------------------------------------------ 磁盘读写
 
     private fun cacheDir(): File? = runCatching {
+        File(QYMusicApplication.context.cacheDir, CACHE_DIR)
+    }.getOrNull()
+
+    private fun legacyCacheDir(): File? = runCatching {
         File(QYMusicApplication.context.filesDir, CACHE_DIR)
     }.getOrNull()
 

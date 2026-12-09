@@ -2,6 +2,7 @@ package com.qymusic.app.utils
 
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.os.Handler
 import android.os.Looper
@@ -26,7 +27,7 @@ object SleepTimerDialog {
     val root=LinearLayout(context).apply {
       orientation=LinearLayout.VERTICAL; setPadding(dp(24)); setBackgroundResource(R.drawable.bg_settings_glass)
     }
-    val title=TextView(context).apply { text="睡眠定时"; textSize=23f; setTypeface(typeface,1) }
+    val title=TextView(context).apply { text="睡眠定时"; textSize=23f; setTypeface(typeface,Typeface.BOLD) }
     val state=TextView(context).apply { textSize=36f; gravity=Gravity.CENTER; setPadding(dp(12)); setTextColor(MaterialColors.getColor(this,androidx.appcompat.R.attr.colorPrimary)) }
     val help=TextView(context).apply { text="到时暂停当前播放；可随时取消。"; gravity=Gravity.CENTER; textSize=13f }
     root.addView(title); root.addView(state); root.addView(help)

@@ -400,8 +400,6 @@ impl SyncTrack {
 pub struct SyncState {
     #[serde(default, rename = "sessionId", deserialize_with = "null_string")]
     pub session_id: String,
-    #[serde(default, deserialize_with = "null_string")]
-    pub code: String,
     #[serde(default, rename = "activeDeviceId", deserialize_with = "null_string")]
     pub active_device_id: String,
     #[serde(default, deserialize_with = "null_i64")]
@@ -434,8 +432,6 @@ pub struct SyncDevice {
     pub platform: String,
     #[serde(default, deserialize_with = "null_bool")]
     pub active: bool,
-    #[serde(default, rename = "lastSeen", deserialize_with = "null_i64")]
-    pub last_seen: i64,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -475,16 +471,6 @@ pub struct AccountAuth {
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
-pub struct AccountInfo {
-    #[serde(default, deserialize_with = "null_i64")]
-    pub id: i64,
-    #[serde(default, deserialize_with = "null_string")]
-    pub email: String,
-    #[serde(default, rename = "createdAt", deserialize_with = "null_i64")]
-    pub created_at: i64,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
 pub struct CredentialDto {
     #[serde(default, deserialize_with = "null_string")]
     pub platform: String,
@@ -496,8 +482,6 @@ pub struct CredentialDto {
     pub nickname: String,
     #[serde(default, deserialize_with = "null_string")]
     pub avatar: String,
-    #[serde(default, deserialize_with = "null_i64")]
-    pub version: i64,
     #[serde(default, rename = "updatedAt", deserialize_with = "null_i64")]
     pub updated_at: i64,
 }

@@ -407,6 +407,7 @@ public class MusicService extends MediaSessionService implements Player.Listener
     }
 
     /** 清理这首曲目的缓存 / 解析结果，并重新播放一次 */
+    @OptIn(markerClass = UnstableApi.class)
     private void recoverTruncated(MusicModel model, int finishedIndex, String bridge) {
         if (mExoPlayer == null) {
             return;
@@ -502,6 +503,7 @@ public class MusicService extends MediaSessionService implements Player.Listener
     }
 
     /** 清掉过期的解析地址后，从原位置重新连接 */
+    @OptIn(markerClass = UnstableApi.class)
     private void retryAfterError(MusicModel model, int index, long position, String bridge) {
         if (mExoPlayer == null || mExoPlayer.getCurrentMediaItemIndex() != index) {
             return;
@@ -665,7 +667,6 @@ public class MusicService extends MediaSessionService implements Player.Listener
 
         ToastKt.toast("打开歌词");
 
-        // TODO: 可以通过广播或其他方式通知Activity显示歌词界面
     }
 
     /**

@@ -223,10 +223,6 @@ impl WsConn {
         }
     }
 
-    pub fn send_text(&mut self, text: &str) -> Result<(), String> {
-        self.write_frame(0x1, text.as_bytes())
-    }
-
     pub fn send_ping(&mut self) -> Result<(), String> {
         self.write_frame(0x9, &[])
     }

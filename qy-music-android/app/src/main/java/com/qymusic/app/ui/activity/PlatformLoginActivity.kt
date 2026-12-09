@@ -1,5 +1,6 @@
 package com.qymusic.app.ui.activity
 
+import android.annotation.SuppressLint
 import android.os.Bundle
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
@@ -91,6 +92,7 @@ class PlatformLoginActivity : AppCompatActivity() {
     private var lastAttemptAt = 0L
     private var pollRunnable: Runnable? = null
 
+    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = DataBindingUtil.setContentView(this, R.layout.activity_netease_login)
@@ -109,6 +111,8 @@ class PlatformLoginActivity : AppCompatActivity() {
             javaScriptEnabled = true
             domStorageEnabled = true
             databaseEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
             userAgentString = if (config.desktop) DESKTOP_UA else MOBILE_UA
             useWideViewPort = true
             loadWithOverviewMode = true
@@ -118,6 +122,14 @@ class PlatformLoginActivity : AppCompatActivity() {
         }
 
         binding.webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): Boolean {
+                val scheme = request?.url?.scheme?.lowercase()
+                return scheme != "https" && scheme != "http"
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 binding.progress.visibility = android.view.View.GONE
                 if (config.desktop) {

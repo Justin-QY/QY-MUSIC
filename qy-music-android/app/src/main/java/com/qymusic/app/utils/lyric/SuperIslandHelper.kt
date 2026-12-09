@@ -123,7 +123,11 @@ object SuperIslandHelper {
         }.getOrNull() ?: false
         lastPromoted = (notification.flags and Notification.FLAG_PROMOTED_ONGOING) != 0
       }
-      lastChannelImportance = nm?.getNotificationChannel(CHANNEL_ID)?.importance ?: -1
+      lastChannelImportance = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        nm?.getNotificationChannel(CHANNEL_ID)?.importance ?: -1
+      } else {
+        -1
+      }
       lastPublishTime = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
     }
   }

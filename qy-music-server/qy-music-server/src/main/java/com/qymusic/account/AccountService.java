@@ -10,6 +10,7 @@ import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -145,6 +146,7 @@ public class AccountService {
         sessions.revokeAll(id);
     }
 
+    @Transactional
     public void deleteAccount(
             Long id,
             String password,
