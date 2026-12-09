@@ -7,7 +7,7 @@
 - Android：Kotlin，minSdk 24 / targetSdk 36
 - Windows 桌面：Rust + egui（eframe 0.31）
 - 服务端：Java 17 + Spring Boot 3.5 + MyBatis-Plus + MySQL 8 + Redis 7
-- 当前版本：Android **1.0.54（100）**；桌面 **0.1.0**
+- 当前版本：Android **1.0.55（101）**；桌面 **1.0.55（101）**
 
 ---
 
@@ -15,15 +15,14 @@
 
 ### 曲库与播放
 - **三曲库切换**：设置页可在「网易云 / QQ 音乐 / 酷狗」之间切换，首页推荐、排行榜、歌手、歌单、搜索、歌词整体换源
-- **多路播放解析**：平台原生音源 / 洛雪 LX 脚本 / 第三方聚合接口按顺序解析，失败自动降级
+- **多路播放解析**：平台原生音源 / 落雪 LX 脚本按顺序解析，失败自动降级
 - **音质选择**：128k / 192k / 320k / 无损 FLAC / Hi-Res，默认 128k；拿不到所选音质自动降级
 - **移动网络省流量**：开启后使用流量时最高播放 128k
 - 播放队列、循环/单曲循环、后台播放、通知栏 / 锁屏 / 蓝牙控制
 
-### 第三方音源（可选）
+### 播放音源
 - 内置「落雪 LX 脚本」解析，默认启用
-- 可选接入 **ChKSz API**：默认关闭，开启时需填写自行申请的 `apikey`（仅保存在本机）
-- 开启后网易云歌曲优先走第三方接口，失败自动回落到落雪脚本
+- 官方音源与落雪 LX 脚本可分别开关，至少保留一个
 
 ### 内容
 - 首页推荐、排行榜（官方/特色/场景/语言/全球）、歌手、歌单、搜索（歌曲/专辑/歌手/歌单）
@@ -169,8 +168,8 @@ app:
 
 | 平台 | 当前版本 |
 |---|---|
-| Android | 1.0.54（100） |
-| Windows 桌面 | 0.1.0 |
+| Android | 1.0.55（101） |
+| Windows 桌面 | 1.0.55（101） |
 
 ---
 
@@ -180,7 +179,6 @@ app:
 
 - [music-killer](https://github.com/guang518/music-killer)（Apache-2.0）：上游基础项目，项目名沿用其原名，与本项目现在的 QY MUSIC 命名无关
 - [LX Music 落雪音乐](https://github.com/lyswhut/lx-music-desktop)：音源脚本运行机制与脚本生态
-- [ChKSz API](https://api.chksz.com)：可选第三方音乐解析接口
 - [drakeet / drake 系列](https://github.com/liangjingkanji)：Net、BRV、Tooltip、Engine
 - 感谢Qplayer提供的登陆插件思路
 - AndroidX、Media3、Material Components、Glide、LitePal、KotlinX Serialization

@@ -23,13 +23,12 @@ import javax.crypto.spec.SecretKeySpec
 @Serializable data class BackupPayload(
   val schema: Int = 1,
   val scripts: List<BackupScript> = emptyList(),
-  val thirdPartyKey: String = "",
   val credentials: List<CredentialDto> = emptyList(),
 ) {
   /** 云端脚本备份接口仍使用 schema 1；平台 Cookie 通过凭据接口单独保存。 */
   fun cloudCopy(): BackupPayload = copy(schema = 1, credentials = emptyList())
 }
-@Serializable data class BackupSnapshot(val version: Long = 0, val updatedAt: Long = 0, val scriptCount: Int = 0, val hasKey: Boolean = false, val payload: BackupPayload? = null)
+@Serializable data class BackupSnapshot(val version: Long = 0, val updatedAt: Long = 0, val scriptCount: Int = 0, val payload: BackupPayload? = null)
 @Serializable data class LoginDevice(val id: String = "", val deviceId: String = "", val name: String = "", val platform: String = "", val createdAt: Long = 0, val lastSeen: Long = 0, val current: Boolean = false)
 
 object BackupRepository {
@@ -44,7 +43,6 @@ object BackupRepository {
       scripts = LxLocalScriptStore.list(context).map {
         BackupScript(it.fileName, LxLocalScriptStore.read(context, it.fileName) ?: error("脚本读取失败"))
       },
-      thirdPartyKey = SPConfig.customThirdPartyKey(),
       credentials = CredentialSync.localCredentials(),
     ).also { validate(it) }
   }
@@ -53,7 +51,6 @@ object BackupRepository {
     require(
       payload.schema in CLOUD_SCHEMA..LOCAL_SCHEMA &&
         payload.scripts.size <= 50 &&
-        payload.thirdPartyKey.length <= 8192 &&
         (payload.schema != CLOUD_SCHEMA || payload.credentials.isEmpty()) &&
         payload.credentials.size <= 3
     ) { "备份格式无效" }
@@ -91,7 +88,6 @@ object BackupRepository {
       payload.scripts.forEach { File(stage, it.name).writeText(it.content) }
       check(live.renameTo(old)) { "暂时无法替换脚本，请重试" }
       if (!stage.renameTo(live)) { old.renameTo(live); error("脚本恢复失败") }
-      SPConfig.setThirdPartyKey(payload.thirdPartyKey)
       if (payload.schema >= LOCAL_SCHEMA) CredentialSync.restoreLocal(payload.credentials)
       old.deleteRecursively()
     } finally { stage.deleteRecursively() }
@@ -114,7 +110,7 @@ object BackupRepository {
     Post<T>(Api.BASE_API + path) { addHeader("Authorization", "Bearer " + SPConfig.accountToken()); json(body) }.await()
   }
 
-  /** 本地导出包含用户自己的脚本、第三方密钥与平台登录 Cookie，不包含内置密钥或 QY 密码。 */
+  /** 本地导出包含用户自己的脚本与平台登录 Cookie，不包含 QY 密码。 */
   fun encrypt(payload: BackupPayload, password: CharArray): ByteArray {
     require(password.size in 8..128) { "备份密码需为 8–128 位" }
     validate(payload)

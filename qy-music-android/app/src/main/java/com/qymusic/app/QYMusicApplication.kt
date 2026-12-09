@@ -88,6 +88,15 @@ class QYMusicApplication : Application() {
     super.onCreate()
     context = this
 
+    // 已移除的 ChKSz 音源可能给旧版本留下密钥，升级后立即清掉。
+    val legacyPrefs = getSharedPreferences(com.qymusic.app.utils.SpUtils.DEFAULT_KEY, MODE_PRIVATE)
+    if (legacyPrefs.contains("third_party_enabled") || legacyPrefs.contains("third_party_key")) {
+      legacyPrefs.edit()
+        .remove("third_party_enabled")
+        .remove("third_party_key")
+        .apply()
+    }
+
     // 已登录 QY 账号时启动就把云端平台登录态拉下来
     if (com.qymusic.app.config.SPConfig.isAccountLoggedIn()) {
       launchInApp { com.qymusic.app.account.CredentialSync.downloadAll() }

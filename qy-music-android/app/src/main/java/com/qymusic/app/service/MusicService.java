@@ -46,12 +46,6 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.util.concurrent.Futures;
 import com.google.common.util.concurrent.ListenableFuture;
 
-import okhttp3.HttpUrl;
-import okhttp3.OkHttpClient;
-import okhttp3.Request;
-import okhttp3.Response;
-
-import org.json.JSONObject;
 import org.litepal.LitePal;
 
 import java.io.IOException;
@@ -59,7 +53,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.TimeUnit;
 
 import com.qymusic.app.QYMusicApplication;
 import com.qymusic.app.R;
@@ -729,65 +722,10 @@ public class MusicService extends MediaSessionService implements Player.Listener
             }
         }
 
-        private static final OkHttpClient THIRD_PARTY_CLIENT = new OkHttpClient.Builder()
-                .connectTimeout(6, TimeUnit.SECONDS)
-                .readTimeout(8, TimeUnit.SECONDS)
-                .build();
-
-        /**
-         * 第三方音源（ChKSz API）解析。
-         *
-         * <p>只在设置页开启并配置了 apikey 时生效；目前 ChKSz 只提供网易云 / QQ / 酷狗，
-         * 这里仅对网易云歌曲生效。任何异常都返回 null，由调用方给出无音源提示。</p>
-         */
-        private static String resolveFromThirdParty(String source, String id, String bridge) {
-            if (!"wy".equals(source)) {
-                return null;
-            }
-            if (!SPConfig.isThirdPartyEnabled()) {
-                return null;
-            }
-            String key = SPConfig.thirdPartyKey();
-            if (key == null || key.trim().isEmpty()) {
-                return null;
-            }
-            try {
-                HttpUrl url = HttpUrl.get(SPConfig.THIRD_PARTY_BASE + "/api/163_music")
-                        .newBuilder()
-                        .addQueryParameter("id", id == null ? "" : id)
-                        .addQueryParameter("level", mapThirdPartyLevel(bridge))
-                        .addQueryParameter("apikey", key.trim())
-                        .build();
-                Request request = new Request.Builder()
-                        .url(url)
-                        .header("User-Agent", "QY-MUSIC")
-                        .build();
-                try (Response response = THIRD_PARTY_CLIENT.newCall(request).execute()) {
-                    if (!response.isSuccessful() || response.body() == null) {
-                        return null;
-                    }
-                    JSONObject json = new JSONObject(response.body().string());
-                    if (json.optInt("code", 0) != 200) {
-                        return null;
-                    }
-                    JSONObject data = json.optJSONObject("data");
-                    String urlText = data == null ? "" : data.optString("url", "");
-                    if (urlText == null || urlText.trim().isEmpty()) {
-                        return null;
-                    }
-                    Log.i(TAG, "第三方音源解析成功: " + id);
-                    return urlText.trim();
-                }
-            } catch (Exception e) {
-                Log.w(TAG, "第三方音源解析失败: " + e.getMessage());
-                return null;
-            }
-        }
-
         /**
          * 请求服务端解析播放地址。
          *
-         * <p>服务端没有可用音源时返回 null，由调用方决定是否用第三方音源兜底。</p>
+         * <p>服务端没有可用音源时返回 null，由调用方统一提示。</p>
          */
         private static String requestServerPlayUrl(String id, String bridge, String source,
                                                    String sourceId, String qqCookie, String kgCookie,
@@ -799,7 +737,7 @@ public class MusicService extends MediaSessionService implements Player.Listener
             urlRequest.addQuery("id", id, false);
             urlRequest.addQuery("bridge", bridge, false);
             urlRequest.addQuery("source", source, false);
-            // 播放音源顺序：官方 → 落雪 → 第三方，关闭的来源让服务端跳过
+            // 播放音源顺序：官方 → 落雪，关闭的来源让服务端跳过
             if (!officialEnabled) {
                 urlRequest.addQuery("native", "0", false);
             }
@@ -843,24 +781,6 @@ public class MusicService extends MediaSessionService implements Player.Listener
             URL_CACHE.remove(source + "|" + id + "|" + bridge);
         }
 
-        /** 把 App 的音质档位映射成 ChKSz 的 level */
-        private static String mapThirdPartyLevel(String bridge) {
-            if (bridge == null) {
-                return "standard";
-            }
-            switch (bridge) {
-                case "hiresflac":
-                    return "hires";
-                case "2000kflac":
-                    return "lossless";
-                case "320kmp3":
-                case "192kmp3":
-                    return "exhigh";
-                default:
-                    return "standard";
-            }
-        }
-
         @NonNull
         @Override
         public DataSpec resolveDataSpec(DataSpec dataSpec) throws IOException {
@@ -891,23 +811,17 @@ public class MusicService extends MediaSessionService implements Player.Listener
             }
 
             if (playUrl == null) {
-                // 顺序固定：官方 → 落雪 → 第三方 API，三个来源各自可开关
+                // 顺序固定：官方 → 落雪，两个来源各自可开关
                 boolean officialEnabled = SPConfig.isOfficialSourceEnabled();
                 boolean lxEnabled = SPConfig.isLxSourceEnabled();
-                boolean thirdPartyEnabled = SPConfig.isThirdPartyEnabled();
 
                 if (officialEnabled || lxEnabled) {
                     playUrl = requestServerPlayUrl(id, bridge, source, sourceId, qqCookie,
                             kgCookie, name, singer, album, duration, officialEnabled, lxEnabled);
                 }
 
-                // 第三方音源（ChKSz API）仅对网易云歌曲生效
-                if (playUrl == null && thirdPartyEnabled) {
-                    playUrl = resolveFromThirdParty(source, id, bridge);
-                }
-
                 if (playUrl == null) {
-                    if (!officialEnabled && !lxEnabled && !thirdPartyEnabled) {
+                    if (!officialEnabled && !lxEnabled) {
                         throw new IOException("请至少在播放音源设置里启用一个音源");
                     }
                     // 服务端解析不到可用音源时给出明确提示，而不是播放错误的音频

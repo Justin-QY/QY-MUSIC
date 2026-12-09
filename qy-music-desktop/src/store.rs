@@ -60,12 +60,6 @@ pub struct Store {
     /// 落雪 LX 脚本音源
     #[serde(default = "default_true")]
     pub lx_source: bool,
-    /// 第三方 ChKSz 音源
-    #[serde(default)]
-    pub third_party_source: bool,
-    /// 自定义 ChKSz 密钥；为空时使用编译期内置密钥
-    #[serde(default)]
-    pub third_party_key: String,
     #[serde(default)]
     pub netease: PlatformAccount,
     #[serde(default)]
@@ -109,8 +103,6 @@ impl Default for Store {
             theme: default_theme(),
             official_source: true,
             lx_source: true,
-            third_party_source: false,
-            third_party_key: String::new(),
             netease: PlatformAccount::default(),
             qq: PlatformAccount::default(),
             kugou: PlatformAccount::default(),
@@ -143,6 +135,10 @@ impl Store {
         let path = Self::config_path();
         if let Ok(text) = std::fs::read_to_string(&path) {
             if let Ok(store) = serde_json::from_str::<Store>(&text) {
+                // 旧版本可能把已移除的 ChKSz 配置留在磁盘；解析成功后立即写回干净配置。
+                if text.contains("\"third_party_source\"") || text.contains("\"third_party_key\"") {
+                    store.save();
+                }
                 return store;
             }
         }
@@ -173,20 +169,6 @@ impl Store {
             "kg" => &mut self.kugou,
             _ => &mut self.netease,
         }
-    }
-
-    /// 实际使用的 ChKSz 密钥：优先用户填写，其次构建时注入的内置密钥。
-    pub fn third_party_key(&self) -> String {
-        let custom = self.third_party_key.trim();
-        if !custom.is_empty() {
-            return custom.to_string();
-        }
-        let builtin = option_env!("CHKSZ_API_KEY").unwrap_or("").trim();
-        builtin.to_string()
-    }
-
-    pub fn has_third_party_key(&self) -> bool {
-        !self.third_party_key().is_empty()
     }
 
     pub fn is_favorite(&self, music: &Music) -> bool {

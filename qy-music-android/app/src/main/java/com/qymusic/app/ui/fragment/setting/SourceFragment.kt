@@ -30,9 +30,9 @@ import com.qymusic.app.utils.LxLocalScriptStore
  * 播放音源设置。
  *
  * 页面结构：
- * - 概览卡：可用脚本总数、服务器 / 本地 / 第三方状态；
+ * - 概览卡：可用脚本总数、服务器 / 本地状态；
  * - 落雪 LX 脚本：服务器脚本（可折叠查看、刷新）+ 本地脚本（导入、删除，仅本机）；
- * - 第三方音源：开关、ChKSz 密钥、连接测试。
+ * - 播放音源：官方音源与落雪 LX 脚本开关。
  */
 class SourceFragment : BaseMusicAppbarFragment<FragmentSourceBinding>(R.layout.fragment_source) {
 
@@ -42,7 +42,6 @@ class SourceFragment : BaseMusicAppbarFragment<FragmentSourceBinding>(R.layout.f
     private companion object {
         const val SOURCE_OFFICIAL = "official"
         const val SOURCE_LX = "lx"
-        const val SOURCE_THIRD = "third"
     }
 
     private var serverScriptCount = 0
@@ -58,33 +57,9 @@ class SourceFragment : BaseMusicAppbarFragment<FragmentSourceBinding>(R.layout.f
         }
 
     override fun initView() {
-        binding.btnEditKey.setOnClickListener { showKeyDialog() }
         binding.btnRefresh.setOnClickListener { refreshSources() }
-        binding.btnTestThirdParty.setOnClickListener { testThirdParty() }
         binding.btnToggleServer.setOnClickListener { toggleServerScripts() }
         binding.btnImportLocal.setOnClickListener { showImportChooser() }
-
-        binding.switchThirdParty.setOnCheckedChangeListener { view, checked ->
-            if (syncingSwitch) {
-                return@setOnCheckedChangeListener
-            }
-            if (checked) {
-                if (SPConfig.thirdPartyKey().isBlank()) {
-                    showKeyDialog(enableAfterSave = true)
-                } else {
-                    SPConfig.setThirdPartyEnabled(true)
-                }
-            } else {
-                if (!ensureAnotherSource(SOURCE_THIRD)) {
-                    syncingSwitch = true
-                    view.isChecked = true
-                    syncingSwitch = false
-                    return@setOnCheckedChangeListener
-                }
-                SPConfig.setThirdPartyEnabled(false)
-            }
-            updateThirdPartyStatus()
-        }
 
         binding.switchOfficialSource.setOnCheckedChangeListener { view, checked ->
             if (syncingSwitch) {
@@ -120,7 +95,7 @@ class SourceFragment : BaseMusicAppbarFragment<FragmentSourceBinding>(R.layout.f
 
     override fun onResume() {
         super.onResume()
-        updateThirdPartyStatus()
+        updateSourceState()
         refreshLocalScripts()
     }
 
@@ -132,13 +107,9 @@ class SourceFragment : BaseMusicAppbarFragment<FragmentSourceBinding>(R.layout.f
     // ------------------------------------------------------------------ 概览 / 折叠
 
     private fun updateOverview() {
-        val hasKey = SPConfig.thirdPartyKey().isNotBlank()
-        val thirdEnabled = SPConfig.isThirdPartyEnabled() && hasKey
-
         binding.tvAvailableCount.text = (serverScriptCount + localScriptCount).toString()
         binding.tvServerChip.text = "✓ 服务器脚本 $serverScriptCount 个"
         binding.tvLocalChip.text = "本地脚本 $localScriptCount 个"
-        binding.tvThirdChip.text = if (thirdEnabled) "第三方音源 已启用" else "第三方音源 未启用"
         binding.tvLocalBadge.text = "$localScriptCount 个"
         binding.tvServerBadge.text =
             if (serverScriptCount > 0) "$serverScriptCount 个已加载" else "未加载"
@@ -156,100 +127,22 @@ class SourceFragment : BaseMusicAppbarFragment<FragmentSourceBinding>(R.layout.f
         binding.ivServerChevron.rotation = if (serverExpanded) 90f else 0f
     }
 
-    // ------------------------------------------------------------------ 第三方音源
-
-    private fun updateThirdPartyStatus() {
-        val hasKey = SPConfig.thirdPartyKey().isNotBlank()
-        val builtin = hasKey && SPConfig.customThirdPartyKey().isBlank()
-        val enabled = SPConfig.isThirdPartyEnabled() && hasKey
+    private fun updateSourceState() {
         syncingSwitch = true
-        binding.switchThirdParty.isChecked = enabled
         binding.switchOfficialSource.isChecked = SPConfig.isOfficialSourceEnabled()
         binding.switchLxSource.isChecked = SPConfig.isLxSourceEnabled()
         syncingSwitch = false
-        binding.tvChkszStatus.text = when {
-            !hasKey -> "未配置"
-            !enabled -> if (builtin) "已内置" else "已保存"
-            builtin -> "已启用（内置）"
-            else -> "已启用"
-        }
-        if (!hasKey && SPConfig.isThirdPartyEnabled()) {
-            SPConfig.setThirdPartyEnabled(false)
-        }
         updateOverview()
-    }
-
-    private fun showKeyDialog(enableAfterSave: Boolean = false) {
-        val density = resources.displayMetrics.density
-        val input = android.widget.EditText(requireContext()).apply {
-            hint = "留空则使用内置密钥"
-            isSingleLine = true
-            setText(SPConfig.customThirdPartyKey())
-            setSelection(text.length)
-        }
-        val container = android.widget.FrameLayout(requireContext()).apply {
-            val padding = (22 * density).toInt()
-            setPadding(padding, (8 * density).toInt(), padding, 0)
-            addView(
-                input,
-                android.widget.FrameLayout.LayoutParams(
-                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-                )
-            )
-        }
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
-            .setTitle("ChKSz API 密钥")
-            .setMessage("App 已内置密钥，通常无需填写。如需使用你自己的 ChKSz 密钥，可在此填写（仅保存在本机，不会上传）；留空则恢复内置密钥。")
-            .setView(container)
-            .setPositiveButton("保存") { _, _ ->
-                val key = input.text.toString().trim()
-                SPConfig.setThirdPartyKey(key)
-                if (enableAfterSave) {
-                    SPConfig.setThirdPartyEnabled(true)
-                }
-                updateThirdPartyStatus()
-                toast(
-                    when {
-                        key.isEmpty() -> "已恢复内置密钥"
-                        SPConfig.isThirdPartyEnabled() -> "第三方音源已启用"
-                        else -> "密钥已保存"
-                    }
-                )
-            }
-            .setNegativeButton("取消", null)
-            .show()
-    }
-
-    private fun testThirdParty() {
-        val key = SPConfig.thirdPartyKey()
-        if (key.isBlank()) {
-            toast("请先填写 ChKSz API 密钥")
-            showKeyDialog()
-            return
-        }
-        toast("正在测试…")
-        viewLifecycleOwner.lifecycleScope.launch {
-            val ok = runCatching {
-                val raw = Get<String>("${SPConfig.THIRD_PARTY_BASE}/api/163_search") {
-                    addQuery("keyword", "周杰伦")
-                    addQuery("limit", 1)
-                    addQuery("apikey", key)
-                }.await().orEmpty()
-                JSONObject(raw).optInt("code", 0) == 200
-            }.getOrElse { false }
-            toast(if (ok) "连接成功，密钥可用" else "连接失败，请检查密钥或网络")
-        }
     }
 
     // ------------------------------------------------------------------ 音源开关
 
     /**
-     * 三个播放来源至少要保留一个：关闭某个来源前，检查其余来源是否还有可用的。
+     * 两个播放来源至少要保留一个：关闭某个来源前，检查另一个来源是否可用。
      * 都不可用时提示并回滚开关。
      */
     private fun ensureAnotherSource(exclude: String): Boolean {
-        val others = listOf(SOURCE_OFFICIAL, SOURCE_LX, SOURCE_THIRD)
+        val others = listOf(SOURCE_OFFICIAL, SOURCE_LX)
             .filter { it != exclude }
             .any { isSourceEnabled(it) }
         if (!others) {
@@ -261,8 +154,6 @@ class SourceFragment : BaseMusicAppbarFragment<FragmentSourceBinding>(R.layout.f
     private fun isSourceEnabled(key: String): Boolean = when (key) {
         SOURCE_OFFICIAL -> SPConfig.isOfficialSourceEnabled()
         SOURCE_LX -> SPConfig.isLxSourceEnabled()
-        // 第三方启用但没有密钥时视为不可用
-        SOURCE_THIRD -> SPConfig.isThirdPartyEnabled() && SPConfig.thirdPartyKey().isNotBlank()
         else -> false
     }
 

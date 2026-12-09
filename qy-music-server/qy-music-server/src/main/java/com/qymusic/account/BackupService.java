@@ -1,6 +1,7 @@
 package com.qymusic.account;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.qymusic.exception.BusinessException;
 import jakarta.annotation.Resource;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -14,20 +15,21 @@ import java.util.List;
 public class BackupService {
     @Resource private JdbcTemplate jdbc;
     @Resource private CredentialCipher cipher;
-    private final ObjectMapper json = new ObjectMapper();
+    private final ObjectMapper json = new ObjectMapper()
+            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
     public record Script(String name, String content) {}
-    public record Payload(int schema, List<Script> scripts, String thirdPartyKey) {}
+    public record Payload(int schema, List<Script> scripts) {}
     public record Upload(long expectedVersion, Payload payload) {}
-    public record Snapshot(long version, long updatedAt, int scriptCount, boolean hasKey, Payload payload) {}
+    public record Snapshot(long version, long updatedAt, int scriptCount, Payload payload) {}
 
     public Snapshot get(Long account, boolean content) {
         var result = jdbc.query("SELECT payload,version,updated_at FROM account_backup WHERE account_id=?", (r,n) -> {
             try {
                 Payload payload = json.readValue(cipher.decrypt(r.getString(1)), Payload.class);
-                return new Snapshot(r.getLong(2), r.getTimestamp(3).getTime(), payload.scripts().size(), !payload.thirdPartyKey().isBlank(), content ? payload : null);
+                return new Snapshot(r.getLong(2), r.getTimestamp(3).getTime(), payload.scripts().size(), content ? payload : null);
             } catch (Exception e) { throw new BusinessException("备份读取失败，请重新备份"); }
         }, account);
-        return result.isEmpty() ? new Snapshot(0,0,0,false,null) : result.get(0);
+        return result.isEmpty() ? new Snapshot(0,0,0,null) : result.get(0);
     }
 
     @Transactional
@@ -49,8 +51,8 @@ public class BackupService {
     public void delete(Long account) { jdbc.update("DELETE FROM account_backup WHERE account_id=?", account); }
 
     public static void validate(Payload payload) {
-        if (payload == null || payload.schema() != 1 || payload.scripts() == null || payload.scripts().size() > 50
-                || payload.thirdPartyKey() == null || payload.thirdPartyKey().length() > 8192) throw new BusinessException("备份格式无效");
+        if (payload == null || payload.schema() != 1 || payload.scripts() == null || payload.scripts().size() > 50)
+            throw new BusinessException("备份格式无效");
         int bytes = 0;
         var names = new HashSet<String>();
         for (Script script : payload.scripts()) {

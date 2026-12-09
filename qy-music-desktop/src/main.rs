@@ -143,7 +143,6 @@ enum Msg {
     LxScripts(Vec<LxScript>),
     LxToast(String),
     LxTest(api::LxTestItem),
-    ThirdPartyTest(Result<(), String>),
     SearchFailed,
     SyncSnapshot(SyncSnapshot),
     SyncQueue(SyncQueue),
@@ -449,7 +448,6 @@ struct App {
     lx_testing: bool,
     /// 最近一次落雪测试结果，按平台收集（wy / qq / kg）。
     lx_test_items: Vec<api::LxTestItem>,
-    third_party_testing: bool,
     toast: Option<(String, Instant)>,
     last_error: Option<String>,
     fav_tab_songs: bool,
@@ -607,7 +605,6 @@ impl App {
             lx_import_code: String::new(),
             lx_testing: false,
             lx_test_items: Vec::new(),
-            third_party_testing: false,
             toast: None,
             last_error: None,
             fav_tab_songs: true,
@@ -2052,24 +2049,6 @@ impl App {
         });
     }
 
-    fn test_third_party(&mut self) {
-        let key = self.store.third_party_key();
-        if key.is_empty() {
-            self.toast("请先填写 ChKSz API 密钥");
-            return;
-        }
-        if self.third_party_testing {
-            return;
-        }
-        self.third_party_testing = true;
-        let api = self.api.clone();
-        let tx = self.tx.clone();
-        self.rt.spawn(async move {
-            let result = api.third_party_test(&key).await;
-            let _ = tx.send(Msg::ThirdPartyTest(result));
-        });
-    }
-
     fn logout_cloud(&mut self) {
         let platform = self.cloud.platform.clone();
         let acc = self.store.platform_mut(&platform);
@@ -2146,8 +2125,6 @@ impl App {
         let kg_cookie = self.store.kugou.cookie.clone();
         let official = self.store.official_source;
         let lx = self.store.lx_source;
-        let third_party = self.store.third_party_source;
-        let third_party_key = self.store.third_party_key();
         let api = self.api.clone();
         let tx = self.tx.clone();
         let play_music = music.clone();
@@ -2155,62 +2132,25 @@ impl App {
             let fail = |error: String| {
                 let _ = tx.send(Msg::TrackFailed { token, error });
             };
-            if !official && !lx && !(third_party && !third_party_key.is_empty()) {
+            if !official && !lx {
                 fail("请至少在「播放音源」设置里启用一个音源".to_string());
                 return;
             }
 
-            let mut info = if official || lx {
-                match api
-                    .play_info(&play_music, &quality, &qq_cookie, &kg_cookie, official, lx)
-                    .await
-                {
-                    Ok(info) if !info.url.trim().is_empty() => Some(info),
-                    Ok(_) => None,
-                    Err(e) => {
-                        if !third_party || third_party_key.is_empty() {
-                            fail(format!("获取播放地址失败：{e}"));
-                            return;
-                        }
-                        None
-                    }
-                }
-            } else {
-                None
-            };
-
-            // 第三方音源只对网易云歌曲兜底
-            if info.is_none()
-                && third_party
-                && !third_party_key.is_empty()
-                && play_music.source_or_default() == "wy"
+            let info = match api
+                .play_info(&play_music, &quality, &qq_cookie, &kg_cookie, official, lx)
+                .await
             {
-                match api
-                    .third_party_play_url(play_music.id, &quality, &third_party_key)
-                    .await
-                {
-                    Ok(url) => {
-                        info = Some(PlayInfo {
-                            url,
-                            duration: play_music.duration as i64,
-                            ..Default::default()
-                        });
-                    }
-                    Err(e) => {
-                        fail(format!("该歌曲暂无可用音源：{e}"));
-                        return;
-                    }
+                Ok(info) if !info.url.trim().is_empty() => info,
+                Ok(_) => {
+                    fail("该歌曲暂无可用音源，请换一首试试".to_string());
+                    return;
                 }
-            }
-
-            let Some(info) = info else {
-                fail("该歌曲暂无可用音源，请换一首试试".to_string());
-                return;
+                Err(e) => {
+                    fail(format!("获取播放地址失败：{e}"));
+                    return;
+                }
             };
-            if info.url.trim().is_empty() {
-                fail("没有可用的播放地址".to_string());
-                return;
-            }
             let path = audio_cache_path(&play_music, &info);
             if !path.exists() {
                 if let Err(e) = api.download(&info.url, &path).await {
@@ -2688,13 +2628,6 @@ impl App {
                     self.lx_testing = false;
                 }
             }
-            Msg::ThirdPartyTest(result) => {
-                self.third_party_testing = false;
-                match result {
-                    Ok(()) => self.toast("连接成功，ChKSz 密钥可用"),
-                    Err(e) => self.toast(format!("连接失败：{e}")),
-                }
-            }
             Msg::CloudEvent {
                 platform,
                 cookie,
@@ -2977,7 +2910,7 @@ impl App {
 
                 ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
                     ui.add_space(10.0);
-                    ui.label(RichText::new("v1.0.52 · Windows").size(10.5).color(p.weak));
+                    ui.label(RichText::new("v1.0.55 · Windows").size(10.5).color(p.weak));
                     ui.add_space(8.0);
                     ui.separator();
                 });
@@ -4022,7 +3955,7 @@ impl App {
             ui.label(theme::title_rich("播放音源", 16.0).color(p.text));
             ui.add_space(4.0);
             ui.label(
-                RichText::new("解析顺序：官方音源 → 落雪 LX 脚本 → 第三方音源（仅网易云兜底）")
+                RichText::new("解析顺序：官方音源 → 落雪 LX 脚本")
                     .size(12.0)
                     .color(p.weak),
             );
@@ -4047,7 +3980,7 @@ impl App {
                 ui.vertical(|ui| {
                     ui.label(RichText::new("落雪 LX 脚本").size(13.5).color(p.text));
                     ui.label(
-                        RichText::new("服务端加载的第三方音源脚本")
+                        RichText::new("服务端加载的落雪 LX 音源脚本")
                             .size(11.0)
                             .color(p.weak),
                     );
@@ -4265,64 +4198,8 @@ impl App {
                 }
             }
 
-            // 第三方音源与落雪脚本无关，放到脚本列表之后，避免把落雪相关设置割裂
-            ui.add_space(14.0);
-            ui.separator();
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.label(RichText::new("第三方音源 ChKSz").size(13.5).color(p.text));
-                    ui.label(
-                        RichText::new(if self.store.has_third_party_key() {
-                            "已配置密钥，官方与 LX 都失败时兜底"
-                        } else {
-                            "未配置密钥，填写后才能启用"
-                        })
-                        .size(11.0)
-                        .color(p.weak),
-                    );
-                });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    source_changed |= theme::toggle(ui, &mut self.store.third_party_source);
-                });
-            });
-            // 开启音源或尚未配置密钥时都显示密钥输入框，避免“无密钥无法开启”死锁。
-            if self.store.third_party_source || !self.store.has_third_party_key() {
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    Frame::new()
-                        .fill(p.input)
-                        .corner_radius(9)
-                        .stroke(Stroke::new(1.0_f32, p.stroke))
-                        .inner_margin(egui::Margin::symmetric(8, 4))
-                        .show(ui, |ui| {
-                            let response = ui.add(
-                                egui::TextEdit::singleline(&mut self.store.third_party_key)
-                                    .frame(false)
-                                    .password(true)
-                                    .hint_text("留空使用内置密钥")
-                                    .desired_width(260.0),
-                            );
-                            if response.changed() {
-                                self.save_store();
-                            }
-                        });
-                    if self.third_party_testing {
-                        ui.spinner();
-                    } else if ui.button("测试连接").clicked() {
-                        self.test_third_party();
-                    }
-                });
-            }
             if source_changed {
-                if self.store.third_party_source && !self.store.has_third_party_key() {
-                    self.store.third_party_source = false;
-                    self.toast("请先填写 ChKSz 密钥");
-                }
-                if !self.store.official_source
-                    && !self.store.lx_source
-                    && !self.store.third_party_source
-                {
+                if !self.store.official_source && !self.store.lx_source {
                     self.store.official_source = true;
                     self.toast("至少保留一个可用音源");
                 }
@@ -4359,7 +4236,7 @@ impl App {
             ui.label(theme::title_rich("关于", 16.0).color(p.text));
             ui.add_space(6.0);
             ui.label(
-                RichText::new("QY MUSIC 桌面版 v1.0.52（build 98）")
+                RichText::new("QY MUSIC 桌面版 v1.0.55（build 101）")
                     .size(13.0)
                     .color(p.text),
             );
@@ -4373,7 +4250,7 @@ impl App {
             );
             ui.label(
                 RichText::new(
-                    "播放音源可选择官方、落雪 LX 脚本与第三方 ChKSz；不包含后台播放服务、系统媒体通知、Shizuku / 超级岛、APK 更新。",
+                    "播放音源可选择官方与落雪 LX 脚本；不包含后台播放服务、系统媒体通知、Shizuku / 超级岛、APK 更新。",
                 )
                 .size(12.0)
                 .color(p.weak),

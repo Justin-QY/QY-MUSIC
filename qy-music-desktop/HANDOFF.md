@@ -89,7 +89,7 @@ qymusic-desktop/
     ├── api.rs       (~580 行)  接口客户端：签名、曲库、搜索、播放源、云端、扫码、落雪脚本
     ├── model.rs     (~330 行)  服务端数据模型（含 null 字段容错反序列化）
     ├── audio.rs     (~160 行)  rodio 播放线程 + 命令/状态通道
-    ├── store.rs     (~200 行)  本地配置持久化、音源密钥、音频缓存目录
+    ├── store.rs     (~200 行)  本地配置持久化、平台账号、音频缓存目录
     └── web_login.rs (~470 行)  WebView2 登录窗口（跑在独立子进程）
 ```
 
@@ -125,8 +125,8 @@ qymusic-desktop/
   └─ 子进程内 winit EventLoop + wry WebView2 窗口，结果经 stdout 行协议回传
 ```
 
-- 播放流程：`App::start_current()` → `api.play_info()`（官方/LX）→ 失败且为网易云时
-  用第三方 ChKSz 兜底 → 下载到本地缓存（已存在则跳过）→ `Msg::TrackReady` →
+- 播放流程：`App::start_current()` → `api.play_info()`（官方/LX）→
+  下载到本地缓存（已存在则跳过）→ `Msg::TrackReady` →
   `AudioCmd::Load`。
 - 封面：`TextureCache` 异步下载并用 `Msg::Cover` 回传，按 URL 缓存 `TextureHandle`。
 - 扫码登录：创建二维码 → 定时轮询 → `Msg::QrSuccess { cookie }` → 写入 Store。
@@ -192,12 +192,9 @@ qymusic-desktop/
 | 编译日志（启动器） | `%TEMP%\qymusic-desktop-build.log` | launch-latest.vbs 写入 |
 
 `Store` 字段（store.rs）：`volume`、`catalog_source`（wy/qq/kg）、`quality`、
-`theme`（light/dark）、`official_source`、`lx_source`、`third_party_source`、
-`third_party_key`、三个平台的 `PlatformAccount`（cookie/nickname/uid 等）、
+`theme`（light/dark）、`official_source`、`lx_source`、
+三个平台的 `PlatformAccount`（cookie/nickname/uid 等）、
 `favorite_songs`、`favorite_playlists`、`search_history`（最多 10 条）。
-
-第三方密钥取值顺序（`Store::third_party_key()`）：
-设置页手填 > 编译期环境变量 `CHKSZ_API_KEY`（`option_env!`）> 空。
 
 ---
 
@@ -213,14 +210,12 @@ qymusic-desktop/
   - 曲库：`/playlist/recommend`、`/rank/index`、`/playlist/info`、`/rank/getMusicList`
   - 搜索：`/search/netease`、`/qq/search`、`/kg/search`
   - 播放：`/play/info`（参数 `native`/`lx` 控制服务端音源顺序）、`/lyric/{id}`、`/qq/lyric/{id}`、`/kg/lyric/{id}`
-  - 第三方：`https://api.chksz.com/api/163_music`（仅网易云兜底，客户端直连）
   - 扫码：`/login/qr/{netease|qq|kugou}` + `/poll`
   - 落雪：`/lx/status`、`/lx/scripts`、`/lx/reload`、`/lx/import`、`/lx/test`
   - 云端：`/netease|qq|kg/user/account`、`/liked`、`/playlists`、
     `/netease/user/recommend/songs`、`/netease/user/recommend/playlists`
-- 音源顺序：服务端按 **官方 → 落雪 LX → 第三方** 依次解析；客户端通过
-  `native=0` / `lx=0` 让服务端跳过被关闭的来源。第三方 ChKSz 只在官方+LX 都失败时对
-  `source == "wy"` 的歌曲兜底。
+- 音源顺序：服务端按 **官方 → 落雪 LX** 依次解析；客户端通过
+  `native=0` / `lx=0` 让服务端跳过被关闭的来源。
 - `model.rs` 对服务端常见的 `null` 字段做了 `deserialize_with` 容错，新增模型字段时照抄该写法。
 
 ---
@@ -255,8 +250,6 @@ cd /c/Users/GM/Desktop/qymusic-desktop
 
 - `target/release/qymusic-desktop.exe`
 - `target/release/WebView2Loader.dll`（由 build.rs 复制）
-
-可选：编译期内置第三方密钥 `CHKSZ_API_KEY=chksz_xxx`。
 
 ### 9.2 启动
 

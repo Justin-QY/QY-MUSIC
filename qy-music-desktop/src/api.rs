@@ -373,7 +373,7 @@ impl Api {
         if source == "kg" && !kugou_cookie.is_empty() {
             query.push(("kgCookie".to_string(), kugou_cookie.to_string()));
         }
-        // 播放音源顺序：官方 → 落雪 LX → 第三方，关闭的来源让服务端跳过
+        // 播放音源顺序：官方 → 落雪 LX，关闭的来源让服务端跳过
         if !native {
             query.push(("native".to_string(), "0".to_string()));
         }
@@ -381,72 +381,6 @@ impl Api {
             query.push(("lx".to_string(), "0".to_string()));
         }
         self.get("/play/info", query).await
-    }
-
-    /// ChKSz 第三方音源解析（仅网易云歌曲，客户端直连）。
-    pub async fn third_party_play_url(
-        &self,
-        music_id: i64,
-        bridge: &str,
-        key: &str,
-    ) -> Result<String, String> {
-        let level = match bridge {
-            "hiresflac" => "hires",
-            "2000kflac" => "lossless",
-            "320kmp3" | "192kmp3" => "exhigh",
-            _ => "standard",
-        };
-        let resp = self
-            .http
-            .get("https://api.chksz.com/api/163_music")
-            .query(&[
-                ("id", music_id.to_string()),
-                ("level", level.to_string()),
-                ("apikey", key.to_string()),
-            ])
-            .header("User-Agent", "QY-MUSIC")
-            .timeout(Duration::from_secs(8))
-            .send()
-            .await
-            .map_err(|e| format!("第三方音源请求失败：{e}"))?;
-        let body: serde_json::Value = resp
-            .json()
-            .await
-            .map_err(|e| format!("第三方音源数据解析失败：{e}"))?;
-        if body.get("code").and_then(|v| v.as_i64()) != Some(200) {
-            return Err("第三方音源未返回可用链接".to_string());
-        }
-        body.get("data")
-            .and_then(|v| v.get("url"))
-            .and_then(|v| v.as_str())
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| "第三方音源未返回可用链接".to_string())
-    }
-
-    pub async fn third_party_test(&self, key: &str) -> Result<(), String> {
-        let resp = self
-            .http
-            .get("https://api.chksz.com/api/163_search")
-            .query(&[
-                ("keyword", "周杰伦".to_string()),
-                ("limit", "1".to_string()),
-                ("apikey", key.to_string()),
-            ])
-            .header("User-Agent", "QY-MUSIC")
-            .timeout(Duration::from_secs(8))
-            .send()
-            .await
-            .map_err(|e| format!("连接失败：{e}"))?;
-        let body: serde_json::Value = resp
-            .json()
-            .await
-            .map_err(|e| format!("数据解析失败：{e}"))?;
-        if body.get("code").and_then(|v| v.as_i64()) == Some(200) {
-            Ok(())
-        } else {
-            Err("密钥不可用或连接失败".to_string())
-        }
     }
 
     pub async fn lyric(&self, music: &Music) -> Result<String, String> {

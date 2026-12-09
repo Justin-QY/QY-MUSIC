@@ -86,7 +86,6 @@ class DeviceSyncFragment : BaseMusicAppbarFragment<FragmentDeviceSyncBinding>(R.
       confirm(
         "上传云端数据",
         "将上传 ${payload.scripts.size} 个脚本、" +
-          "音源密钥${if (payload.thirdPartyKey.isBlank()) "未设置" else "已设置"}、" +
           "平台登录${credentialSummary(local.credentials)}。云端原有数据会被替换。",
       ) {
         runTask { sameAccount(token); BackupRepository.upload(payload,existing.version); CredentialSync.backupNow(); "云端数据已上传" }
@@ -117,7 +116,7 @@ class DeviceSyncFragment : BaseMusicAppbarFragment<FragmentDeviceSyncBinding>(R.
       if (loggedIn) ContextCompat.getColor(requireContext(), R.color.qy_danger)
       else MaterialColors.getColor(binding.btnAccountAction, androidx.appcompat.R.attr.colorPrimary)
     )
-    binding.tvCloudState.text = if (loggedIn) "脚本、音源密钥与平台登录" else "登录 QY 账号后可用"
+    binding.tvCloudState.text = if (loggedIn) "脚本与平台登录" else "登录 QY 账号后可用"
     binding.groupDeviceManagement.isVisible = loggedIn
     binding.groupDeleteAccount.isVisible = loggedIn
     binding.btnExport.isEnabled = !busy
@@ -152,8 +151,7 @@ class DeviceSyncFragment : BaseMusicAppbarFragment<FragmentDeviceSyncBinding>(R.
     val loginSummary = if (payload.schema >= 2) credentialSummary(payload.credentials) else "未包含"
     confirm(
       "加载本地数据",
-      "将加载 ${payload.scripts.size} 个脚本、音源密钥${if (payload.thirdPartyKey.isBlank()) "未设置" else "已设置"}、" +
-        "平台登录${loginSummary}。本机对应数据会被替换。",
+      "将加载 ${payload.scripts.size} 个脚本、平台登录${loginSummary}。本机对应数据会被替换。",
     ) {
       runTask { token?.let { sameAccount(it) }; BackupRepository.restore(requireContext(),payload); "本地数据已加载" }
     }
@@ -165,12 +163,10 @@ class DeviceSyncFragment : BaseMusicAppbarFragment<FragmentDeviceSyncBinding>(R.
     token: String,
   ) {
     val scriptCount = payload?.scripts?.size ?: 0
-    val key = payload?.thirdPartyKey.orEmpty()
     val restorePayload = payload?.copy(schema = 2, credentials = credentials)
     confirm(
       "加载云端数据",
-      "将加载 $scriptCount 个脚本、音源密钥${if (key.isBlank()) "未设置" else "已设置"}、" +
-        "平台登录${credentialSummary(credentials)}。本机对应数据会被替换。",
+      "将加载 $scriptCount 个脚本、平台登录${credentialSummary(credentials)}。本机对应数据会被替换。",
     ) {
       runTask {
         sameAccount(token)

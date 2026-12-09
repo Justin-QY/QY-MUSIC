@@ -3,6 +3,8 @@ package com.qymusic.app.account
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.qymusic.app.utils.json
+import kotlinx.serialization.decodeFromString
 
 class BackupStorageTest {
   @Test
@@ -10,7 +12,6 @@ class BackupStorageTest {
     val payload = BackupPayload(
       schema = 2,
       scripts = listOf(BackupScript("custom.js", "module.exports = {}")),
-      thirdPartyKey = "custom-key",
       credentials = listOf(
         CredentialDto(platform = "wy", cookie = "MUSIC_U=test", uid = "42", nickname = "网易云"),
         CredentialDto(platform = "qq", cookie = "uin=42; qm_keyst=test", uid = "42", nickname = "QQ"),
@@ -26,9 +27,26 @@ class BackupStorageTest {
 
     assertEquals(2, restored.schema)
     assertEquals("custom.js", restored.scripts.single().name)
-    assertEquals("custom-key", restored.thirdPartyKey)
     assertEquals(listOf("wy", "qq"), restored.credentials.map { it.platform })
     assertEquals("MUSIC_U=test", restored.credentials.first().cookie)
+  }
+
+  @Test
+  fun oldBackupWithRemovedThirdPartyKeyStillLoads() {
+    val payload = json.decodeFromString<BackupPayload>(
+      """
+      {
+        "schema": 2,
+        "scripts": [{"name":"custom.js","content":"module.exports = {}"}],
+        "thirdPartyKey": "legacy-secret",
+        "credentials": []
+      }
+      """.trimIndent(),
+    )
+
+    assertEquals(2, payload.schema)
+    assertEquals("custom.js", payload.scripts.single().name)
+    BackupRepository.validate(payload)
   }
 
   @Test
