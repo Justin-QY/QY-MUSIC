@@ -31,10 +31,11 @@ class SearchMusicListFragment :
     const val PAGE_SIZE = 20
   }
 
-  /** 当前搜索音源：wy=网易云，qq=QQ音乐，kg=酷狗 */
+  /** 当前搜索音源：wy=网易云，qq=QQ音乐，kg=酷狗，qs=汽水 */
   private var searchSource = when (SPConfig.catalogSource()) {
     SPConfig.SOURCE_KUGOU -> SPConfig.SOURCE_KUGOU
     SPConfig.SOURCE_QQ -> SPConfig.SOURCE_QQ
+    SPConfig.SOURCE_SODA -> SPConfig.SOURCE_SODA
     else -> SPConfig.SOURCE_NETEASE
   }
 
@@ -114,6 +115,7 @@ class SearchMusicListFragment :
       SPConfig.SOURCE_NETEASE to binding.btnSourceWy,
       SPConfig.SOURCE_QQ to binding.btnSourceQq,
       SPConfig.SOURCE_KUGOU to binding.btnSourceKw,
+      SPConfig.SOURCE_SODA to binding.btnSourceSoda,
     )
 
     binding.toggleSource.removeAllViews()
@@ -137,18 +139,21 @@ class SearchMusicListFragment :
   private fun buttonId(source: String): Int = when (source) {
     SPConfig.SOURCE_KUGOU -> R.id.btn_source_kw
     SPConfig.SOURCE_QQ -> R.id.btn_source_qq
+    SPConfig.SOURCE_SODA -> R.id.btn_source_soda
     else -> R.id.btn_source_wy
   }
 
   private fun sourceOfButton(checkedId: Int): String = when (checkedId) {
     R.id.btn_source_kw -> SPConfig.SOURCE_KUGOU
     R.id.btn_source_qq -> SPConfig.SOURCE_QQ
+    R.id.btn_source_soda -> SPConfig.SOURCE_SODA
     else -> SPConfig.SOURCE_NETEASE
   }
 
   private fun searchUrl(source: String): String = when (source) {
     SPConfig.SOURCE_KUGOU -> Api.SEARCH_KUGOU
     SPConfig.SOURCE_QQ -> Api.SEARCH_QQ
+    SPConfig.SOURCE_SODA -> Api.SEARCH_SODA
     else -> Api.SEARCH_NETEASE
   }
 

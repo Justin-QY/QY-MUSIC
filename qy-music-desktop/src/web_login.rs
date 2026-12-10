@@ -65,6 +65,12 @@ fn config_for(platform: &str) -> LoginConfig {
             keys: &["userid="],
             title: "登录酷狗概念版",
         },
+        "qs" => LoginConfig {
+            url: "https://music.douyin.com/",
+            cookie_urls: &["https://music.douyin.com/", "https://api.qishui.com/"],
+            keys: &["sessionid=", "sessionid_ss=", "sid_tt=", "sid_guard="],
+            title: "登录汽水音乐",
+        },
         _ => LoginConfig {
             url: "https://music.163.com/#/login",
             cookie_urls: &["https://music.163.com/"],

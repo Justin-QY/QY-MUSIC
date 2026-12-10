@@ -35,7 +35,7 @@ object BackupRepository {
   const val MAX_BYTES = 6 * 1024 * 1024
   private const val LOCAL_SCHEMA = 2
   private const val CLOUD_SCHEMA = 1
-  private val CREDENTIAL_PLATFORMS = setOf("wy", "qq", "kg")
+  private val CREDENTIAL_PLATFORMS = setOf("wy", "qq", "kg", "qs")
 
   suspend fun snapshot(context: Context): BackupPayload = withContext(Dispatchers.IO) {
     BackupPayload(
@@ -52,7 +52,7 @@ object BackupRepository {
       payload.schema in CLOUD_SCHEMA..LOCAL_SCHEMA &&
         payload.scripts.size <= 50 &&
         (payload.schema != CLOUD_SCHEMA || payload.credentials.isEmpty()) &&
-        payload.credentials.size <= 3
+        payload.credentials.size <= CREDENTIAL_PLATFORMS.size
     ) { "备份格式无效" }
     val names = hashSetOf<String>()
     var bytes = 0

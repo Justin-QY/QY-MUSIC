@@ -34,6 +34,9 @@ object CloudRepository {
     // ------------------------------------------------------------------ 对外
 
     suspend fun liked(platform: String): List<MusicModel> {
+        if (platform == PlatformLoginActivity.PLATFORM_SODA) {
+            return emptyList()
+        }
         val cookie = cookieOf(platform)
         val uid = uidOf(platform)
         val key = CloudDataCache.likedKey(platform, cookie)
@@ -48,12 +51,18 @@ object CloudRepository {
         val uid = uidOf(platform)
         val key = CloudDataCache.playlistsKey(platform, cookie)
         if (CloudDataCache.isFresh(key)) {
-            CloudDataCache.get<PlayListModel>(key)?.let { return it }
+            CloudDataCache.get<PlayListModel>(key)?.let { return withPlaylistSource(it, platform) }
         }
-        return shared(key) { fetchPlaylists(platform, cookie, uid) }.await()
+        return withPlaylistSource(
+            shared(key) { fetchPlaylists(platform, cookie, uid) }.await(),
+            platform,
+        )
     }
 
     suspend fun artists(platform: String): List<ArtistModel> {
+        if (platform == PlatformLoginActivity.PLATFORM_SODA) {
+            return emptyList()
+        }
         val cookie = cookieOf(platform)
         val key = CloudDataCache.artistsKey(platform, cookie)
         if (CloudDataCache.isFresh(key)) {
@@ -80,6 +89,12 @@ object CloudRepository {
 
     /** 收藏 / 已购专辑：按平台账号隔离缓存，账号变化后旧结果不会回填。 */
     suspend fun albums(platform: String, force: Boolean = false): com.qymusic.app.model.UserAlbumShelf {
+        if (platform == PlatformLoginActivity.PLATFORM_SODA) {
+            return com.qymusic.app.model.UserAlbumShelf(
+                status = "unavailable",
+                message = "汽水暂不提供专辑读取",
+            )
+        }
         val identity = albumIdentity(platform)
         synchronized(albumCache) {
             albumCache[platform]?.takeIf { !force && it.identity == identity && android.os.SystemClock.elapsedRealtime() - it.at < 5 * 60_000L }
@@ -181,6 +196,9 @@ object CloudRepository {
     }
 
     private suspend fun CoroutineScope.fetchPlaylists(platform: String, cookie: String, uid: Long): List<PlayListModel> {
+        if (platform == PlatformLoginActivity.PLATFORM_SODA) {
+            return SodaApi.fetchUserPlaylists(cookie)
+        }
         val isNetease = platform == PlatformLoginActivity.PLATFORM_NETEASE
         val url = when (platform) {
             PlatformLoginActivity.PLATFORM_QQ -> Api.QQ_PLAYLISTS
@@ -203,17 +221,29 @@ object CloudRepository {
     private suspend fun CoroutineScope.fetchDaily(url: String): List<PlayListModel> =
         Get<Page<PlayListModel>>(url) {
             addQuery("id", "rcm")
-        }.await().data
+        }.await().data.map {
+            if (it.source.isBlank()) it.copy(source = SPConfig.catalogSource()) else it
+        }
+
+    private fun withPlaylistSource(
+        playlists: List<PlayListModel>,
+        platform: String,
+    ): List<PlayListModel> {
+        val source = SPConfig.catalogSourceOf(platform)
+        return playlists.map { if (it.source.isBlank()) it.copy(source = source) else it }
+    }
 
     private fun cookieOf(p: String): String = when (p) {
         PlatformLoginActivity.PLATFORM_QQ -> SPConfig.qqCookie()
         PlatformLoginActivity.PLATFORM_KUGOU -> SPConfig.kugouCookie()
+        PlatformLoginActivity.PLATFORM_SODA -> SPConfig.sodaCookie()
         else -> SPConfig.neteaseCookie()
     }
 
     private fun uidOf(p: String): Long = when (p) {
         PlatformLoginActivity.PLATFORM_QQ -> SPConfig.qqUin().toLongOrNull() ?: 0L
         PlatformLoginActivity.PLATFORM_KUGOU -> SPConfig.kugouUid()
+        PlatformLoginActivity.PLATFORM_SODA -> SPConfig.sodaUid()
         else -> SPConfig.neteaseUid()
     }
 

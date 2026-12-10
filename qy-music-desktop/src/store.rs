@@ -72,6 +72,8 @@ pub struct Store {
     #[serde(default)]
     pub kugou: PlatformAccount,
     #[serde(default)]
+    pub soda: PlatformAccount,
+    #[serde(default)]
     pub favorite_songs: Vec<Music>,
     #[serde(default)]
     pub favorite_playlists: Vec<PlayList>,
@@ -111,6 +113,7 @@ impl Default for Store {
             netease: PlatformAccount::default(),
             qq: PlatformAccount::default(),
             kugou: PlatformAccount::default(),
+            soda: PlatformAccount::default(),
             favorite_songs: Vec::new(),
             favorite_playlists: Vec::new(),
             search_history: Vec::new(),
@@ -139,9 +142,16 @@ impl Store {
     pub fn load() -> Self {
         let path = Self::config_path();
         if let Ok(text) = std::fs::read_to_string(&path) {
-            if let Ok(store) = serde_json::from_str::<Store>(&text) {
+            if let Ok(mut store) = serde_json::from_str::<Store>(&text) {
+                let invalid_catalog = !matches!(store.catalog_source.as_str(), "wy" | "qq" | "kg");
+                if invalid_catalog {
+                    store.catalog_source = default_source();
+                }
                 // 旧版本可能把已移除的 ChKSz 配置留在磁盘；解析成功后立即写回干净配置。
-                if text.contains("\"third_party_source\"") || text.contains("\"third_party_key\"") {
+                if invalid_catalog
+                    || text.contains("\"third_party_source\"")
+                    || text.contains("\"third_party_key\"")
+                {
                     store.save();
                 }
                 return store;
@@ -164,6 +174,7 @@ impl Store {
         match source {
             "qq" => &self.qq,
             "kg" => &self.kugou,
+            "qs" => &self.soda,
             _ => &self.netease,
         }
     }
@@ -172,6 +183,7 @@ impl Store {
         match source {
             "qq" => &mut self.qq,
             "kg" => &mut self.kugou,
+            "qs" => &mut self.soda,
             _ => &mut self.netease,
         }
     }

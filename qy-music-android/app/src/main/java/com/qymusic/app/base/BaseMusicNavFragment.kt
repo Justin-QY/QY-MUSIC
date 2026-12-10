@@ -46,6 +46,7 @@ import com.qymusic.app.model.download.DownloadModel
 import com.qymusic.app.service.MusicService
 import com.qymusic.app.ui.activity.MainActivity
 import com.qymusic.app.ui.activity.MainViewModel
+import com.qymusic.app.utils.SodaApi
 import com.qymusic.app.utils.SpUtils.getRequired
 import com.qymusic.app.utils.playUri
 import com.qymusic.app.utils.startPlayback
@@ -165,10 +166,14 @@ abstract class BaseMusicNavFragment<V : ViewDataBinding>(@LayoutRes contentLayou
   /**
    * 监听音乐收藏状态改变时回调
    */
-  protected open fun onMusicFavoriteChanged(musicId: Long, isFavorite: Boolean) {
+  protected open fun onMusicFavoriteChanged(
+    musicId: Long,
+    source: String,
+    isFavorite: Boolean
+  ) {
     if (musicId == -1L) return
     eachMusicModels {
-      if (it.id == musicId) {
+      if (it.id == musicId && it.source == source) {
         it.isFavorite = isFavorite
         return@eachMusicModels true
       }
@@ -357,6 +362,9 @@ abstract class BaseMusicNavFragment<V : ViewDataBinding>(@LayoutRes contentLayou
     ) {
       // 如果当前选择的是无损音质，但是音频不支持无损，强制使用下一等级音质
       currentBridge = MusicBridge.MP3_320K.level
+    }
+    if (musicModel.source == SPConfig.SOURCE_SODA) {
+      return@coroutineScope SodaApi.resolvePlayInfo(musicModel, currentBridge)
     }
     Get<PlayInfo>(Api.PLAY_INFO) {
       addQuery("id", musicModel.id) // 歌曲 id
@@ -577,11 +585,12 @@ abstract class BaseMusicNavFragment<V : ViewDataBinding>(@LayoutRes contentLayou
           // 收藏可能来自通知栏（MusicService 直接写库），内存缓存需要失效
           com.qymusic.app.utils.FavoriteRepository.invalidateSongFavorites()
           val musicId = intent.getLongExtra(IntentExtras.MUSIC_ID, -1L)
+          val source = intent.getStringExtra(IntentExtras.SOURCE).orEmpty()
           val isFavorite = intent.getBooleanExtra(IntentExtras.FAVORITE, false)
-          if (musicId == musicModel.id) {
+          if (musicId == musicModel.id && source == musicModel.source) {
             musicModel.isFavorite = isFavorite
           }
-          onMusicFavoriteChanged(musicId, isFavorite)
+          onMusicFavoriteChanged(musicId, source, isFavorite)
         }
       }
     }

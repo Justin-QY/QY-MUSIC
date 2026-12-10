@@ -23,6 +23,7 @@ object CloudPrefetch {
     private fun isLogged(p: String): Boolean = when (p) {
         PlatformLoginActivity.PLATFORM_QQ -> SPConfig.isQqLoggedIn()
         PlatformLoginActivity.PLATFORM_KUGOU -> SPConfig.isKugouLoggedIn()
+        PlatformLoginActivity.PLATFORM_SODA -> SPConfig.isSodaLoggedIn()
         else -> SPConfig.isNeteaseLoggedIn()
     }
 
@@ -32,11 +33,12 @@ object CloudPrefetch {
             return@coroutineScope
         }
         val isNetease = platform == PlatformLoginActivity.PLATFORM_NETEASE
-        launch { runCatching { CloudRepository.liked(platform) } }
+        val isSoda = platform == PlatformLoginActivity.PLATFORM_SODA
+        if (!isSoda) launch { runCatching { CloudRepository.liked(platform) } }
         launch { runCatching { CloudRepository.playlists(platform) } }
         if (isNetease) {
             launch { runCatching { CloudRepository.artists(platform) } }
         }
-        launch { runCatching { CloudRepository.daily() } }
+        if (!isSoda) launch { runCatching { CloudRepository.daily() } }
     }
 }

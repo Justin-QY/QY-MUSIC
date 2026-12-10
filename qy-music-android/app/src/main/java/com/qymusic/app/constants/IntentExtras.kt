@@ -6,6 +6,8 @@ class IntentExtras {
 
     const val MUSIC_ID = "musicId"
 
+    const val SOURCE = "source"
+
     const val FAVORITE = "isFavorite"
 
   }

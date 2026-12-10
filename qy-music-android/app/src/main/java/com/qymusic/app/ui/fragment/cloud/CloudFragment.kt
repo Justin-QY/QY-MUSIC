@@ -36,11 +36,12 @@ import com.qymusic.app.model.PlayListModel
 import com.qymusic.app.ui.activity.PlatformLoginActivity
 import com.qymusic.app.utils.CloudDataCache
 import com.qymusic.app.utils.CloudRepository
+import com.qymusic.app.utils.SodaApi
 import com.qymusic.app.utils.SleepTimerDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 /**
- * 云端模块：支持网易云 / QQ 音乐 / 酷狗概念版 三个平台，可同时绑定，
+ * 云端模块：支持网易云 / QQ 音乐 / 酷狗概念版 / 汽水，可同时绑定，
  * 切换平台显示该平台的我喜欢的音乐与收藏歌单。
  */
 class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fragment_cloud),
@@ -88,6 +89,9 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
 
     /** 登录成功只根据切换曲库开关决定是否切换；个人推荐由独立开关控制。 */
     private fun askSwitchCatalog(loginPlatform: String) {
+        // 汽水当前只接入搜索、播放、歌词与个人歌单，不提供首页普通推荐流。
+        // 登录后保留原首页曲库，避免切到没有推荐/榜单的汽水首页。
+        if (loginPlatform == PlatformLoginActivity.PLATFORM_SODA) return
         if (!SPConfig.switchCatalogOnLogin()) return
         SPConfig.setCatalogSource(SPConfig.catalogSourceOf(loginPlatform))
         if (isAdded && view != null) reloadHomeWithNewCatalog()
@@ -133,6 +137,7 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
         binding.chipNetease.setOnClickListener { selectPlatform(PlatformLoginActivity.PLATFORM_NETEASE) }
         binding.chipQq.setOnClickListener { selectPlatform(PlatformLoginActivity.PLATFORM_QQ) }
         binding.chipKuwo.setOnClickListener { selectPlatform(PlatformLoginActivity.PLATFORM_KUGOU) }
+        binding.chipSoda.setOnClickListener { selectPlatform(PlatformLoginActivity.PLATFORM_SODA) }
 
         binding.btnLogin.setOnClickListener { showLoginDialog() }
         binding.btnLogout.setOnClickListener { logout() }
@@ -174,6 +179,12 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
     private var albumJob: kotlinx.coroutines.Job? = null
 
     private fun loadAlbums(force: Boolean) {
+        if (platform == PlatformLoginActivity.PLATFORM_SODA) {
+            albumJob?.cancel()
+            albumShelf = null
+            binding.llAlbums.removeAllViews()
+            return
+        }
         val target = platform
         CloudRepository.cachedAlbums(target)?.let { albumShelf = it; renderAlbums() } ?: run {
             albumShelf = null; binding.llAlbums.removeAllViews(); binding.tvAlbumsState.isVisible = true
@@ -439,6 +450,7 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
         styleChip(binding.chipNetease, PlatformLoginActivity.PLATFORM_NETEASE)
         styleChip(binding.chipQq, PlatformLoginActivity.PLATFORM_QQ)
         styleChip(binding.chipKuwo, PlatformLoginActivity.PLATFORM_KUGOU)
+        styleChip(binding.chipSoda, PlatformLoginActivity.PLATFORM_SODA)
         binding.btnLogin.text = "登录" + platformName()
         // 按钮底色跟随平台主题色，只留右侧箭头
         binding.btnLogin.background = pillBackground(brandColor(platform))
@@ -454,8 +466,19 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
         binding.tagArtists.isVisible = platform == PlatformLoginActivity.PLATFORM_NETEASE
 
         val isNetease = platform == PlatformLoginActivity.PLATFORM_NETEASE
+        val isSoda = platform == PlatformLoginActivity.PLATFORM_SODA
+        binding.tagPlaylists.text = if (isSoda) "个人歌单" else "收藏歌单"
+        binding.tagLiked.isVisible = !isSoda
+        binding.rowDaily.isVisible = !isSoda
+        binding.llDailyPlaylists.isVisible = !isSoda
         // 收藏歌手只有网易云有，整行（标题 + 查看全部）一起隐藏
         binding.rowArtists.visibility = if (isNetease) View.VISIBLE else View.GONE
+        // 汽水当前提供账号歌单；不展示无法可靠读取的喜欢 / 专辑区，避免空壳卡片。
+        binding.rowLiked.isVisible = !isSoda
+        binding.llLiked.isVisible = !isSoda
+        binding.rowAlbums.isVisible = !isSoda
+        binding.llAlbums.isVisible = !isSoda
+        binding.tvAlbumsState.isVisible = !isSoda
 
         if (!logged) {
             clearLists()
@@ -482,6 +505,7 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
             SPConfig.CLOUD_NETEASE to binding.chipNetease,
             SPConfig.CLOUD_QQ to binding.chipQq,
             SPConfig.CLOUD_KUGOU to binding.chipKuwo,
+            SPConfig.CLOUD_SODA to binding.chipSoda,
         )
         val ordered = platforms.mapNotNull { chips[it] }
         val current = (0 until container.childCount).map { container.getChildAt(it) }
@@ -526,6 +550,7 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
     private fun brandColor(source: String): Int = when (source) {
         PlatformLoginActivity.PLATFORM_QQ -> 0xFF31C27C.toInt()
         PlatformLoginActivity.PLATFORM_KUGOU -> 0xFF00A0E9.toInt()
+        PlatformLoginActivity.PLATFORM_SODA -> 0xFF111111.toInt()
         else -> 0xFFC20C0C.toInt()
     }
 
@@ -542,19 +567,22 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
         val now = System.currentTimeMillis()
 
         val isNeteaseTarget = target == PlatformLoginActivity.PLATFORM_NETEASE
+        val isSodaTarget = target == PlatformLoginActivity.PLATFORM_SODA
 
         // 先渲染缓存，进入云端页立即有内容。
         // 注意：视图重建（切底栏再回来）后会清空 bound* 并移除所有子 View，
         // 所以这里必须放在「60 秒内直接返回」之前，否则页面会空白到缓存过期。
-        CloudDataCache.get<MusicModel>(CloudDataCache.likedKey(target))
-            ?.let { bindLiked(it.take(5)) }
+        if (!isSodaTarget) {
+            CloudDataCache.get<MusicModel>(CloudDataCache.likedKey(target))
+                ?.let { bindLiked(it.take(5)) }
+        }
         CloudDataCache.get<PlayListModel>(CloudDataCache.playlistsKey(target))
             ?.let { bindPlaylists(it.take(6)) }
         CloudDataCache.get<ArtistModel>(CloudDataCache.artistsKey(target))
             ?.let { bindArtists(it.take(6)) }
         CloudDataCache.get<PlayListModel>(CloudDataCache.DAILY_KEY)
             ?.let { bindDaily(it.take(10)) }
-        loadAlbums(force)
+        if (!isSodaTarget) loadAlbums(force)
 
         // 同一平台刚加载过且未过期：缓存已经铺好，无需再请求
         if (!force && target == loadedPlatform && now - loadedAt < DATA_TTL_MS) {
@@ -570,7 +598,7 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
         val likedKey = CloudDataCache.likedKey(target)
         val playlistsKey = CloudDataCache.playlistsKey(target)
         val artistsKey = CloudDataCache.artistsKey(target)
-        val allFresh = CloudDataCache.isFresh(likedKey) &&
+        val allFresh = (isSodaTarget || CloudDataCache.isFresh(likedKey)) &&
             CloudDataCache.isFresh(playlistsKey) &&
             (!isNeteaseTarget || CloudDataCache.isFresh(artistsKey))
         if (!force && allFresh) {
@@ -583,9 +611,17 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
             try {
                 // 统一走 CloudRepository：与启动页预取 / 查看全部共享同一份请求，
                 // 同一数据不会并发拉两遍
-                val liked = async { CloudRepository.liked(target) }
+                val liked = if (isSodaTarget) {
+                    async { emptyList<MusicModel>() }
+                } else {
+                    async { CloudRepository.liked(target) }
+                }
                 val playlists = async { CloudRepository.playlists(target) }
-                val daily = async { CloudRepository.daily() }
+                val daily = if (isSodaTarget) {
+                    async { emptyList<PlayListModel>() }
+                } else {
+                    async { CloudRepository.daily() }
+                }
                 val artists = if (isNeteaseTarget) {
                     async { CloudRepository.artists(target) }
                 } else {
@@ -645,6 +681,7 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
         when (platform) {
             PlatformLoginActivity.PLATFORM_QQ -> SPConfig.clearQqLogin()
             PlatformLoginActivity.PLATFORM_KUGOU -> SPConfig.clearKugouLogin()
+            PlatformLoginActivity.PLATFORM_SODA -> SPConfig.clearSodaLogin()
             else -> SPConfig.clearNeteaseLogin()
         }
         // 清掉 WebView 登录态，否则下次点登录会直接回到原账号
@@ -664,24 +701,28 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
     private fun platformName(p: String = platform): String = when (p) {
         PlatformLoginActivity.PLATFORM_QQ -> "QQ音乐"
         PlatformLoginActivity.PLATFORM_KUGOU -> "酷狗"
+        PlatformLoginActivity.PLATFORM_SODA -> "汽水"
         else -> "网易云"
     }
 
     private fun isLogged(p: String): Boolean = when (p) {
         PlatformLoginActivity.PLATFORM_QQ -> SPConfig.isQqLoggedIn()
         PlatformLoginActivity.PLATFORM_KUGOU -> SPConfig.isKugouLoggedIn()
+        PlatformLoginActivity.PLATFORM_SODA -> SPConfig.isSodaLoggedIn()
         else -> SPConfig.isNeteaseLoggedIn()
     }
 
     private fun nickname(): String = when (platform) {
         PlatformLoginActivity.PLATFORM_QQ -> SPConfig.qqNickname()
         PlatformLoginActivity.PLATFORM_KUGOU -> SPConfig.kugouNickname()
+        PlatformLoginActivity.PLATFORM_SODA -> SPConfig.sodaNickname()
         else -> SPConfig.neteaseNickname()
     }
 
     private fun avatar(): String = when (platform) {
         PlatformLoginActivity.PLATFORM_QQ -> SPConfig.qqAvatar()
         PlatformLoginActivity.PLATFORM_KUGOU -> SPConfig.kugouAvatar()
+        PlatformLoginActivity.PLATFORM_SODA -> SPConfig.sodaAvatar()
         else -> SPConfig.neteaseAvatar()
     }
 
@@ -714,6 +755,9 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
         }
 
         view.tvLoginTitle.text = "登录" + platformName(target)
+        val isSoda = target == PlatformLoginActivity.PLATFORM_SODA
+        // 汽水没有稳定的网页登录入口；扫码在 App 内完成，短信风控时切到 Cookie 提交验证码。
+        view.btnMethodWeb.isVisible = !isSoda
 
         view.toggleLoginMethod.addOnButtonCheckedListener { _, checkedId, isChecked ->
             if (!isChecked) {
@@ -765,8 +809,7 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
             }
         }
         dialog.show()
-        // 分组默认已选中「扫码」，check() 不会触发监听器，这里显式加载一次，
-        // 否则弹窗打开后二维码区域一直是空白。
+        // 分组默认已选中「扫码」，check() 不会触发监听器，这里显式加载一次。
         loadQr(view, dialog, target)
     }
 
@@ -775,6 +818,10 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
         dialog: android.app.Dialog,
         target: String,
     ) {
+        if (target == PlatformLoginActivity.PLATFORM_SODA) {
+            loadSodaQr(view, dialog)
+            return
+        }
         qrJob?.cancel()
         view.imgQr.setImageDrawable(null)
         view.tvQrStatus.text = "正在获取二维码…"
@@ -882,6 +929,79 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
         }
     }
 
+    private fun loadSodaQr(
+        view: com.qymusic.app.databinding.DialogLoginBinding,
+        dialog: android.app.Dialog,
+    ) {
+        qrJob?.cancel()
+        view.imgQr.setImageDrawable(null)
+        view.tvQrStatus.text = "正在获取二维码…"
+        qrJob = viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val challenge = SodaApi.createLoginChallenge()
+                val bitmap = decodeQr(challenge.image)
+                if (bitmap == null) {
+                    view.tvQrStatus.text = "二维码图片无效，请刷新"
+                    return@launch
+                }
+                view.imgQr.setImageBitmap(bitmap)
+                view.tvQrStatus.text = "请使用汽水音乐 App 扫码"
+                var failures = 0
+                while (true) {
+                    if (System.currentTimeMillis() > challenge.expiresAt) {
+                        view.tvQrStatus.text = "二维码已过期，请刷新"
+                        return@launch
+                    }
+                    kotlinx.coroutines.delay(2000)
+                    val result = try {
+                        SodaApi.pollLogin(challenge.token)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        failures++
+                        if (failures >= 3) {
+                            view.tvQrStatus.text = "网络异常，请刷新二维码"
+                            return@launch
+                        }
+                        continue
+                    }
+                    failures = 0
+                    when (result.status) {
+                        "success" -> {
+                            view.tvQrStatus.text = "登录成功"
+                            saveManualCookie(PlatformLoginActivity.PLATFORM_SODA, result.cookie) { ok ->
+                                if (ok) dialog.dismiss()
+                                else view.tvQrStatus.text = "登录信息无效，请刷新二维码"
+                            }
+                            return@launch
+                        }
+                        "scanned" -> view.tvQrStatus.text =
+                            result.message.ifBlank { "已扫码，请在手机上确认" }
+                        "verify" -> {
+                            view.tvQrStatus.text =
+                                result.message.ifBlank { "汽水要求短信验证，请改用 Cookie 登录" }
+                            return@launch
+                        }
+                        "expired" -> {
+                            view.tvQrStatus.text = "二维码已过期，请刷新"
+                            return@launch
+                        }
+                        "failed" -> {
+                            view.tvQrStatus.text =
+                                result.message.ifBlank { "登录已取消，请刷新二维码" }
+                            return@launch
+                        }
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                view.tvQrStatus.text =
+                    "二维码获取失败：" + (e.message ?: "网络异常")
+            }
+        }
+    }
+
     private fun decodeQr(base64: String): android.graphics.Bitmap? = try {
         // 兼容 data:image/png;base64, 前缀
         val raw = base64.substringAfter("base64,", base64).trim()
@@ -952,14 +1072,31 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
             try {
                 // 账号信息接口偶发失败（QQ 资料接口/酷狗网关风控）时，只要 Cookie 里有 uid
                 // 也先把登录态保存下来，避免“刚登录就提示过期”，播放/歌单仍可继续用
-                val account = try {
-                    Get<com.qymusic.app.model.PlatformAccount>(api) {
-                        addQuery("cookie", cookie)
-                    }.await()
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    null
+                val account = if (target == PlatformLoginActivity.PLATFORM_SODA) {
+                    if (!SodaApi.hasLoginCookie(cookie)) {
+                        toast("Cookie 中缺少汽水登录态")
+                        onResult(false)
+                        return@launch
+                    }
+                    try {
+                        SodaApi.fetchAccount(cookie)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        toast(e.message?.takeIf { it.isNotBlank() } ?: "汽水登录状态验证失败")
+                        onResult(false)
+                        return@launch
+                    }
+                } else {
+                    try {
+                        Get<com.qymusic.app.model.PlatformAccount>(api) {
+                            addQuery("cookie", cookie)
+                        }.await()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        null
+                    }
                 }
 
                 if (account != null) {
@@ -968,6 +1105,9 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
                             cookie, account.userId.toString(), account.nickname, account.avatarUrl
                         )
                         PlatformLoginActivity.PLATFORM_KUGOU -> SPConfig.saveKugouLogin(
+                            cookie, account.userId, account.nickname, account.avatarUrl
+                        )
+                        PlatformLoginActivity.PLATFORM_SODA -> SPConfig.saveSodaLogin(
                             cookie, account.userId, account.nickname, account.avatarUrl
                         )
                         else -> SPConfig.saveNeteaseLogin(
@@ -988,6 +1128,11 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
                         PlatformLoginActivity.PLATFORM_KUGOU -> SPConfig.saveKugouLogin(
                             cookie, uid, "酷狗用户", ""
                         )
+                        PlatformLoginActivity.PLATFORM_SODA -> {
+                            toast("汽水登录状态验证失败")
+                            onResult(false)
+                            return@launch
+                        }
                         else -> {
                             toast("Cookie 无效或已过期")
                             onResult(false)

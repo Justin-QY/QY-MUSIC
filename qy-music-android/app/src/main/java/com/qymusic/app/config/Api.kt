@@ -92,6 +92,9 @@ object Api {
   /** QQ 音乐搜索 */
   const val SEARCH_QQ = "/qq/search"
 
+  /** 汽水音乐搜索（服务端签名代理） */
+  const val SEARCH_SODA = "/qs/search"
+
   const val SEARCH_ALBUM = "/search/album"
 
   const val SEARCH_PLAYLIST = "/search/playlist"
@@ -184,7 +187,7 @@ object Api {
    * 网易云走原路径（/rank/menu 等），酷狗走 /kg 前缀（/kg/rank/menu 等），
    * QQ 音乐走 /qq 前缀。歌曲 id 与音源一起用于播放和歌词。
    */
-  fun catalog(path: String): String = when (SPConfig.catalogSource()) {
+  fun catalog(path: String, source: String = SPConfig.catalogSource()): String = when (source) {
     SPConfig.SOURCE_KUGOU -> "/kg$path"
     SPConfig.SOURCE_QQ -> "/qq$path"
     else -> path

@@ -132,6 +132,8 @@ pub struct PlayList {
     pub uname: String,
     #[serde(default, deserialize_with = "null_string")]
     pub tag: String,
+    #[serde(default, deserialize_with = "null_string")]
+    pub source: String,
     #[serde(default, rename = "musicList", deserialize_with = "null_vec")]
     pub music_list: Vec<Music>,
 }
@@ -582,18 +584,18 @@ mod tests {
     fn desktop_update_reads_shared_manifest() {
         let update: UpdateInfo = serde_json::from_str(
             r#"{
-                "versionCode": 103,
-                "versionName": "1.0.57",
-                "desktopUrl": "https://example.com/QY-MUSIC-Desktop-1.0.57.exe",
+                "versionCode": 104,
+                "versionName": "1.0.58",
+                "desktopUrl": "https://example.com/QY-MUSIC-Desktop-1.0.58.zip",
                 "desktopSize": 12610048,
                 "desktopMd5": "abc"
             }"#,
         )
         .unwrap();
 
-        assert_eq!(update.version_code, 103);
-        assert_eq!(update.version_name, "1.0.57");
-        assert!(update.desktop_url.ends_with(".exe"));
+        assert_eq!(update.version_code, 104);
+        assert_eq!(update.version_name, "1.0.58");
+        assert!(update.desktop_url.ends_with(".zip"));
         assert_eq!(update.desktop_size, 12_610_048);
     }
 }

@@ -274,9 +274,10 @@ object AccountSheet {
             }
           }
           .onFailure {
-            showError(it.message ?: "操作失败，请稍后再试")
             view.securityCode.refresh()
             view.etSecurity.text?.clear()
+            // 清空验证码会触发文本监听并隐藏错误提示，因此必须最后再显示失败原因。
+            showError(it.message ?: "操作失败，请稍后再试")
           }
       }
     }

@@ -8,13 +8,14 @@ use crate::model::{
     Account, AccountAuth, ApiResp, CredentialDto, LxScript, LxStatus, Music, MusicRank, MvInfo,
     Page, PlayInfo, PlayList, QrCreate, QrPoll, SyncQueue, SyncSnapshot, UpdateInfo,
 };
+use crate::soda::Soda;
 use crate::store::audio_cache_marker;
 
 pub const DEFAULT_BASE_API: &str = "https://api.qyder.com";
 
 /// 与 Android 客户端一致的接口签名
 const SALT: &str = "QYMusicNativeSalt";
-const CLIENT_VERSION: &str = "103";
+const CLIENT_VERSION: &str = "104";
 
 /// 落雪测试用的样例关键字，三个平台共用。
 const LX_TEST_KEYWORD: &str = "周杰伦";
@@ -283,10 +284,17 @@ impl Api {
 
     pub async fn playlist_info(
         &self,
+        source: &str,
         id: i64,
         page_no: i64,
         page_size: i64,
+        soda_cookie: &str,
     ) -> Result<PlayList, String> {
+        if source == "qs" {
+            return Soda::new(soda_cookie)?
+                .playlist_info(soda_cookie, id, page_no, page_size)
+                .await;
+        }
         let page_no = page_no.to_string();
         let page_size = page_size.to_string();
         let id = id.to_string();
@@ -331,6 +339,7 @@ impl Api {
         let path = match source {
             "qq" => "/qq/search",
             "kg" => "/kg/search",
+            "qs" => "/qs/search",
             _ => "/search/netease",
         };
         let page_no = page_no.to_string();
@@ -360,11 +369,15 @@ impl Api {
         bridge: &str,
         qq_cookie: &str,
         kugou_cookie: &str,
+        soda_cookie: &str,
         native: bool,
         lx: bool,
     ) -> Result<PlayInfo, String> {
-        let id = music.id.to_string();
         let source = music.source_or_default().to_string();
+        if source == "qs" {
+            return Soda::new(soda_cookie)?.play_info(music, bridge).await;
+        }
+        let id = music.id.to_string();
         let duration = music.duration.max(0).to_string();
         let mut query = vec![
             ("id".to_string(), id),
@@ -392,8 +405,11 @@ impl Api {
         self.get("/play/info", query).await
     }
 
-    pub async fn lyric(&self, music: &Music) -> Result<String, String> {
+    pub async fn lyric(&self, music: &Music, soda_cookie: &str) -> Result<String, String> {
         let source = music.source_or_default();
+        if source == "qs" {
+            return Soda::new(soda_cookie)?.lyric(music).await;
+        }
         let path = match source {
             "qq" => format!("/qq/lyric/{}", music.id),
             "kg" => format!("/kg/lyric/{}", music.id),
@@ -604,6 +620,9 @@ impl Api {
 
     /// 创建扫码登录二维码。
     pub async fn qr_create(&self, platform: &str) -> Result<QrCreate, String> {
+        if platform == "qs" {
+            return Soda::new("")?.create_login_challenge().await;
+        }
         let path = match platform {
             "qq" => "/login/qr/qq",
             "kg" => "/login/qr/kugou",
@@ -614,6 +633,9 @@ impl Api {
 
     /// 轮询扫码状态；QQ 使用 qrsig，网易云 / 酷狗使用 key。
     pub async fn qr_poll(&self, platform: &str, session: &str) -> Result<QrPoll, String> {
+        if platform == "qs" {
+            return Soda::new("")?.poll_login(session).await;
+        }
         match platform {
             "qq" => {
                 self.get("/login/qr/qq/poll", params(&[("qrsig", session)]))
@@ -662,6 +684,7 @@ impl Api {
         quality: &str,
         qq_cookie: &str,
         kg_cookie: &str,
+        soda_cookie: &str,
     ) -> LxTestItem {
         let started = std::time::Instant::now();
         let mut ok = 0usize;
@@ -679,7 +702,15 @@ impl Api {
                 for song in page.data.iter().take(LX_TEST_SAMPLES) {
                     total += 1;
                     match self
-                        .play_info(song, quality, qq_cookie, kg_cookie, false, true)
+                        .play_info(
+                            song,
+                            quality,
+                            qq_cookie,
+                            kg_cookie,
+                            soda_cookie,
+                            false,
+                            true,
+                        )
                         .await
                     {
                         Ok(info) if !info.url.trim().is_empty() => {
@@ -718,6 +749,9 @@ impl Api {
     }
 
     pub async fn account(&self, platform: &str, cookie: &str) -> Result<Account, String> {
+        if platform == "qs" {
+            return Soda::new(cookie)?.account(cookie).await;
+        }
         let path = match platform {
             "qq" => "/qq/user/account",
             "kg" => "/kg/user/account",
@@ -732,6 +766,9 @@ impl Api {
         cookie: &str,
         uid: i64,
     ) -> Result<Vec<Music>, String> {
+        if platform == "qs" {
+            return Ok(Vec::new());
+        }
         let path = match platform {
             "qq" => "/qq/user/liked",
             "kg" => "/kg/user/liked",
@@ -758,6 +795,9 @@ impl Api {
         cookie: &str,
         uid: i64,
     ) -> Result<Vec<PlayList>, String> {
+        if platform == "qs" {
+            return Soda::new(cookie)?.user_playlists(cookie, uid).await;
+        }
         let path = match platform {
             "qq" => "/qq/user/playlists",
             "kg" => "/kg/user/playlists",
@@ -767,7 +807,11 @@ impl Api {
         if platform == "wy" {
             query.push(("uid".to_string(), uid.to_string()));
         }
-        self.get(path, query).await
+        let mut playlists = self.get::<Vec<PlayList>>(path, query).await?;
+        for playlist in &mut playlists {
+            playlist.source = platform.to_string();
+        }
+        Ok(playlists)
     }
 
     /// 网易云账号每日推荐歌曲（新版服务端接口）
@@ -788,11 +832,16 @@ impl Api {
 
     /// 网易云账号每日推荐歌单
     pub async fn account_recommend_playlists(&self, cookie: &str) -> Result<Vec<PlayList>, String> {
-        self.get(
-            "/netease/user/recommend/playlists",
-            params(&[("cookie", cookie)]),
-        )
-        .await
+        let mut playlists = self
+            .get::<Vec<PlayList>>(
+                "/netease/user/recommend/playlists",
+                params(&[("cookie", cookie)]),
+            )
+            .await?;
+        for playlist in &mut playlists {
+            playlist.source = "wy".to_string();
+        }
+        Ok(playlists)
     }
 
     /// 收藏状态判断只用 (source, id)，这里提供集合方便列表渲染

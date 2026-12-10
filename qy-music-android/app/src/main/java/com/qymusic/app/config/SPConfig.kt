@@ -24,6 +24,7 @@ object SPConfig {
   const val SOURCE_NETEASE = "wy"
   const val SOURCE_KUGOU = "kg"
   const val SOURCE_QQ = "qq"
+  const val SOURCE_SODA = "qs"
 
   // ------------------------------------------------------------------ QQ / 酷狗账号
 
@@ -179,6 +180,38 @@ object SPConfig {
     KUGOU_NICKNAME put ""
     KUGOU_AVATAR put ""
     com.qymusic.app.account.CredentialSync.remove("kg")
+  }
+
+  const val SODA_COOKIE = "soda_cookie"
+  const val SODA_UID = "soda_uid"
+  const val SODA_NICKNAME = "soda_nickname"
+  const val SODA_AVATAR = "soda_avatar"
+
+  fun sodaCookie(): String = SODA_COOKIE.getRequired("")
+
+  fun sodaUid(): Long = SODA_UID.getRequired(0L)
+
+  fun sodaNickname(): String = SODA_NICKNAME.getRequired("")
+
+  fun sodaAvatar(): String = SODA_AVATAR.getRequired("")
+
+  fun isSodaLoggedIn(): Boolean =
+    sodaCookie().isNotBlank() && sodaUid() > 0L
+
+  fun saveSodaLogin(cookie: String, uid: Long, nickname: String, avatar: String) {
+    SODA_COOKIE put cookie
+    SODA_UID put uid
+    SODA_NICKNAME put nickname
+    SODA_AVATAR put avatar
+    com.qymusic.app.account.CredentialSync.upload("qs")
+  }
+
+  fun clearSodaLogin() {
+    SODA_COOKIE put ""
+    SODA_UID put 0L
+    SODA_NICKNAME put ""
+    SODA_AVATAR put ""
+    com.qymusic.app.account.CredentialSync.remove("qs")
   }
 
   // ------------------------------------------------------------------ 底部导航
@@ -458,13 +491,15 @@ object SPConfig {
   fun catalogSourceOf(cloudPlatform: String): String = when (cloudPlatform) {
     CLOUD_QQ -> SOURCE_QQ
     CLOUD_KUGOU -> SOURCE_KUGOU
+    CLOUD_SODA -> SOURCE_SODA
     else -> SOURCE_NETEASE
   }
 
-  /** 曲库展示名，避免各处重复写映射：wy=网易云，qq=QQ音乐，kg=酷狗 */
+  /** 曲库展示名，避免各处重复写映射：wy=网易云，qq=QQ音乐，kg=酷狗，qs=汽水 */
   fun platformLabel(source: String): String = when (source) {
     SOURCE_QQ -> "QQ音乐"
     SOURCE_KUGOU -> "酷狗"
+    SOURCE_SODA -> "汽水"
     else -> "网易云"
   }
 
@@ -472,6 +507,7 @@ object SPConfig {
 
   /** 云端平台开关：逗号分隔，默认三个全开 */
   const val CLOUD_PLATFORMS = "cloud_platforms"
+  private const val CLOUD_SODA_MIGRATED = "cloud_soda_migrated"
 
   /** 云端平台排序：逗号分隔的 key，默认 netease,qq,kugou */
   const val CLOUD_PLATFORM_ORDER = "cloud_platform_order"
@@ -479,9 +515,10 @@ object SPConfig {
   const val CLOUD_NETEASE = "netease"
   const val CLOUD_QQ = "qq"
   const val CLOUD_KUGOU = "kugou"
+  const val CLOUD_SODA = "soda"
 
   /** 云端平台的固定顺序，界面展示与兜底都按这个顺序 */
-  val ALL_CLOUD_PLATFORMS = listOf(CLOUD_NETEASE, CLOUD_QQ, CLOUD_KUGOU)
+  val ALL_CLOUD_PLATFORMS = listOf(CLOUD_NETEASE, CLOUD_QQ, CLOUD_KUGOU, CLOUD_SODA)
 
   /**
    * 已保存的平台顺序（始终包含全部平台，缺少的按默认顺序补齐）。
@@ -526,7 +563,15 @@ object SPConfig {
     val enabled = raw.split(',')
       .map { it.trim() }
       .filter { it in ALL_CLOUD_PLATFORMS }
-      .toSet()
+      .toMutableSet()
+    // 老版本没有汽水平台；首次升级自动加入一次，之后仍尊重用户的关闭操作。
+    if (!CLOUD_SODA_MIGRATED.getRequired(false)) {
+      enabled.add(CLOUD_SODA)
+      CLOUD_PLATFORMS put ALL_CLOUD_PLATFORMS
+        .filter { it in enabled }
+        .joinToString(",")
+      CLOUD_SODA_MIGRATED put true
+    }
     if (enabled.isEmpty()) {
       return ALL_CLOUD_PLATFORMS.toSet()
     }
@@ -559,17 +604,18 @@ object SPConfig {
 
   // ------------------------------------------------------------------ 曲库搜索
 
-  /** 搜索时参与的平台，逗号分隔，默认三个全开 */
+  /** 搜索时参与的平台，逗号分隔，默认四个全开 */
   const val SEARCH_PLATFORMS = "search_platforms"
+  private const val SEARCH_SODA_MIGRATED = "search_soda_migrated"
 
-  /** 搜索平台排序，逗号分隔，默认 wy,qq,kg */
+  /** 搜索平台排序，逗号分隔，默认 wy,qq,kg,qs */
   const val SEARCH_PLATFORM_ORDER = "search_platform_order"
 
   /** 聚合搜索：多个平台并发搜索并合并结果，默认关闭 */
   const val SEARCH_AGGREGATE = "search_aggregate"
 
   /** 搜索平台的固定顺序 */
-  val ALL_SEARCH_PLATFORMS = listOf(SOURCE_NETEASE, SOURCE_QQ, SOURCE_KUGOU)
+  val ALL_SEARCH_PLATFORMS = listOf(SOURCE_NETEASE, SOURCE_QQ, SOURCE_KUGOU, SOURCE_SODA)
 
   /** 已保存的搜索平台顺序（始终包含全部平台） */
   fun searchPlatformOrder(): List<String> {
@@ -605,7 +651,15 @@ object SPConfig {
     val enabled = raw.split(',')
       .map { it.trim() }
       .filter { it in ALL_SEARCH_PLATFORMS }
-      .toSet()
+      .toMutableSet()
+    // 老版本没有汽水搜索；首次升级自动加入一次，之后仍尊重用户的关闭操作。
+    if (!SEARCH_SODA_MIGRATED.getRequired(false)) {
+      enabled.add(SOURCE_SODA)
+      SEARCH_PLATFORMS put ALL_SEARCH_PLATFORMS
+        .filter { it in enabled }
+        .joinToString(",")
+      SEARCH_SODA_MIGRATED put true
+    }
     if (enabled.isEmpty()) {
       return ALL_SEARCH_PLATFORMS.toSet()
     }

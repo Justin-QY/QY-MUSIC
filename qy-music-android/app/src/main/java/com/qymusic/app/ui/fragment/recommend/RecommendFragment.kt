@@ -488,9 +488,10 @@ class RecommendFragment :
     val platform = when (SPConfig.catalogSource()) {
       SPConfig.SOURCE_QQ -> PlatformLoginActivity.PLATFORM_QQ
       SPConfig.SOURCE_KUGOU -> PlatformLoginActivity.PLATFORM_KUGOU
+      SPConfig.SOURCE_SODA -> null
       else -> PlatformLoginActivity.PLATFORM_NETEASE
     }
-    return platform.takeIf { cookieOf(it).isNotBlank() && userIdOf(it) > 0 }
+    return platform?.takeIf { cookieOf(it).isNotBlank() && userIdOf(it) > 0 }
   }
 
   private fun platformLabel(platform: String) = when (platform) {

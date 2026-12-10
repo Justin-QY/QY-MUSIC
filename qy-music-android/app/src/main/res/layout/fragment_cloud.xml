@@ -31,7 +31,7 @@
                 android:text="网易云"
                 android:textAppearance="@style/TextAppearance.Material3.LabelLarge"
                 android:textColor="?attr/colorOnSurface"
-                android:textSize="15sp" />
+                android:textSize="13sp" />
 
             <TextView
                 android:id="@+id/chip_qq"
@@ -43,7 +43,7 @@
                 android:text="QQ音乐"
                 android:textAppearance="@style/TextAppearance.Material3.LabelLarge"
                 android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="15sp" />
+                android:textSize="13sp" />
 
             <TextView
                 android:id="@+id/chip_kuwo"
@@ -55,7 +55,19 @@
                 android:text="酷狗"
                 android:textAppearance="@style/TextAppearance.Material3.LabelLarge"
                 android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="15sp" />
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/chip_soda"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@android:color/transparent"
+                android:gravity="center"
+                android:text="汽水"
+                android:textAppearance="@style/TextAppearance.Material3.LabelLarge"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:textSize="13sp" />
 
         </LinearLayout>
 
@@ -140,31 +152,6 @@
                     android:textSize="21sp"
                     android:textStyle="bold" />
 
-                <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="22dp"
-                android:layout_marginBottom="6dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    style="@style/TextAppearance.Material3.LabelLarge"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="每日推荐歌单"
-                    android:textColor="?attr/colorOnSurfaceVariant" />
-
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/ll_daily_playlists"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:clipToPadding="false"
-                android:orientation="horizontal" />
-
             <LinearLayout
                     android:id="@+id/row_login_features"
                     android:layout_width="wrap_content"
@@ -173,6 +160,7 @@
                     android:orientation="horizontal">
 
                     <TextView
+                        android:id="@+id/tag_playlists"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:background="@drawable/bg_badge"
@@ -185,6 +173,7 @@
                         android:textColor="?attr/colorOnSecondaryContainer" />
 
                     <TextView
+                        android:id="@+id/tag_liked"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="8dp"
@@ -380,6 +369,33 @@
             android:visibility="gone">
 
             <LinearLayout
+                android:id="@+id/row_daily"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="22dp"
+                android:layout_marginBottom="6dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    style="@style/TextAppearance.Material3.LabelLarge"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="每日推荐歌单"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/ll_daily_playlists"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:clipToPadding="false"
+                android:orientation="horizontal" />
+
+            <LinearLayout
+                android:id="@+id/row_liked"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="22dp"
@@ -428,7 +444,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="收藏的歌单"
+                    android:text="我的歌单"
                     android:textColor="?attr/colorOnSurfaceVariant" />
 
                 <TextView

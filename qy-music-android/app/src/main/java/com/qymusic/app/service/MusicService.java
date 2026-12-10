@@ -66,6 +66,7 @@ import com.qymusic.app.model.PlayInfo;
 import com.qymusic.app.ui.activity.MainActivity;
 import com.qymusic.app.utils.PlaybackStateStore;
 import com.qymusic.app.utils.PlayUtilsKt;
+import com.qymusic.app.utils.SodaApi;
 import com.qymusic.app.utils.lyric.SuperIslandLyrics;
 import com.qymusic.app.utils.converter.JavaSerializationConverter;
 
@@ -627,17 +628,21 @@ public class MusicService extends MediaSessionService implements Player.Listener
         String musicId = currentMediaItem.mediaId;
 
         new Thread(() -> {
-            FavoriteModel favoriteModel = LitePal.where("musicId = ?", musicId)
+            MediaMetadata mediaMetadata = currentMediaItem.mediaMetadata;
+            MusicModel model = PlayUtilsKt.getMusicInfo(mediaMetadata);
+            if (model == null) {
+                return;
+            }
+            String source = model.getSource();
+            String condition = "musicId = ? and source = ?";
+            FavoriteModel favoriteModel = LitePal.where(condition, musicId, source)
                     .findFirst(FavoriteModel.class);
 
-            MediaMetadata mediaMetadata = currentMediaItem.mediaMetadata;
-
             if (favoriteModel == null) {
-                MusicModel model = PlayUtilsKt.getMusicInfo(mediaMetadata);
                 new FavoriteModel(model).save();
                 isFavorite = true;
             } else {
-                LitePal.deleteAll(FavoriteModel.class, "musicId = ?", musicId);
+                LitePal.deleteAll(FavoriteModel.class, condition, musicId, source);
                 isFavorite = false;
             }
 
@@ -645,8 +650,9 @@ public class MusicService extends MediaSessionService implements Player.Listener
 
             sendBroadcast(new Intent("com.qymusic.app.favorite")
                     .setPackage(getPackageName())
-                    .putExtra("musicId", Long.parseLong(musicId))
-                    .putExtra("isFavorite", isFavorite));
+                    .putExtra(IntentExtras.MUSIC_ID, Long.parseLong(musicId))
+                    .putExtra(IntentExtras.SOURCE, source)
+                    .putExtra(IntentExtras.FAVORITE, isFavorite));
             // 更新通知栏按钮状态
             // new Handler(Looper.getMainLooper()).post(this::setCustomLayout);
 
@@ -812,17 +818,38 @@ public class MusicService extends MediaSessionService implements Player.Listener
             }
 
             if (playUrl == null) {
-                // 顺序固定：官方 → 落雪，两个来源各自可开关
-                boolean officialEnabled = SPConfig.isOfficialSourceEnabled();
-                boolean lxEnabled = SPConfig.isLxSourceEnabled();
+                if ("qs".equals(source)) {
+                    try {
+                        long fallbackDuration = 0L;
+                        try {
+                            fallbackDuration = Long.parseLong(duration == null ? "0" : duration);
+                        } catch (NumberFormatException ignored) {
+                        }
+                        playUrl = SodaApi.resolvePlayInfoBlocking(
+                                sourceId == null || sourceId.isEmpty() ? id : sourceId,
+                                fallbackDuration,
+                                bridge == null ? "" : bridge)
+                                .getUrl();
+                    } catch (Exception error) {
+                        throw new IOException(
+                                error.getMessage() == null ? "汽水音源解析失败" : error.getMessage(),
+                                error);
+                    }
+                } else {
+                    // 顺序固定：官方 → 落雪，两个来源各自可开关
+                    boolean officialEnabled = SPConfig.isOfficialSourceEnabled();
+                    boolean lxEnabled = SPConfig.isLxSourceEnabled();
 
-                if (officialEnabled || lxEnabled) {
-                    playUrl = requestServerPlayUrl(id, bridge, source, sourceId, qqCookie,
-                            kgCookie, name, singer, album, duration, officialEnabled, lxEnabled);
+                    if (officialEnabled || lxEnabled) {
+                        playUrl = requestServerPlayUrl(id, bridge, source, sourceId, qqCookie,
+                                kgCookie, name, singer, album, duration, officialEnabled, lxEnabled);
+                    }
                 }
 
                 if (playUrl == null) {
-                    if (!officialEnabled && !lxEnabled) {
+                    boolean officialEnabled = SPConfig.isOfficialSourceEnabled();
+                    boolean lxEnabled = SPConfig.isLxSourceEnabled();
+                    if (!"qs".equals(source) && !officialEnabled && !lxEnabled) {
                         throw new IOException("请至少在播放音源设置里启用一个音源");
                     }
                     // 服务端解析不到可用音源时给出明确提示，而不是播放错误的音频
@@ -860,10 +887,13 @@ public class MusicService extends MediaSessionService implements Player.Listener
                         return;
                     }
                     long musicId = intent.getLongExtra(IntentExtras.MUSIC_ID, -1L);
+                    String source = intent.getStringExtra(IntentExtras.SOURCE);
                     boolean favorite = intent.getBooleanExtra(IntentExtras.FAVORITE, false);
                     long currentMusicId = Long.parseLong(currentMediaItem.mediaId);
+                    MusicModel currentModel = PlayUtilsKt.getMusicInfo(currentMediaItem.mediaMetadata);
                     Log.i(TAG, "onReceive: favorite: " + favorite + ", musicId: " + musicId);
-                    if (currentMusicId == musicId) {
+                    if (currentMusicId == musicId && currentModel != null
+                            && currentModel.getSource().equals(source)) {
                         isFavorite = favorite;
                         setCustomLayout();
                     }

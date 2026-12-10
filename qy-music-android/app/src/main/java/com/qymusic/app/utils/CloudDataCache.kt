@@ -41,6 +41,7 @@ object CloudDataCache {
     private fun cookieOf(platform: String): String = when (platform) {
             "qq" -> com.qymusic.app.config.SPConfig.qqCookie()
             "kg", "kugou" -> com.qymusic.app.config.SPConfig.kugouCookie()
+            "qs", "soda" -> com.qymusic.app.config.SPConfig.sodaCookie()
             else -> com.qymusic.app.config.SPConfig.neteaseCookie()
         }
     private fun accountKey(cookie: String): String {

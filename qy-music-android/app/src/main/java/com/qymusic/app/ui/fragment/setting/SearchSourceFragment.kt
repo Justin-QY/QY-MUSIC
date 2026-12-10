@@ -28,6 +28,7 @@ class SearchSourceFragment :
       PlatformInfo(SPConfig.SOURCE_NETEASE, SPConfig.platformLabel(SPConfig.SOURCE_NETEASE)),
       PlatformInfo(SPConfig.SOURCE_QQ, SPConfig.platformLabel(SPConfig.SOURCE_QQ)),
       PlatformInfo(SPConfig.SOURCE_KUGOU, SPConfig.platformLabel(SPConfig.SOURCE_KUGOU)),
+      PlatformInfo(SPConfig.SOURCE_SODA, SPConfig.platformLabel(SPConfig.SOURCE_SODA)),
     )
   }
 

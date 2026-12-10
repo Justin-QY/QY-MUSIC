@@ -47,6 +47,10 @@ class ModuleManagerFragment :
         SPConfig.CLOUD_KUGOU, "酷狗", "0.3.0",
         "酷狗概念版云端歌单，支持签到领 VIP", "酷"
       ),
+      PluginInfo(
+        SPConfig.CLOUD_SODA, "汽水", "0.1.0",
+        "汽水账号与个人歌单", "汽"
+      ),
     )
   }
 

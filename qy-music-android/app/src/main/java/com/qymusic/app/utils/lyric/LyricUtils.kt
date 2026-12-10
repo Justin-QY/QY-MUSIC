@@ -6,6 +6,7 @@ import org.json.JSONObject
 import com.qymusic.app.config.Api
 import com.qymusic.app.config.SPConfig
 import com.qymusic.app.model.MusicModel
+import com.qymusic.app.utils.SodaApi
 
 object LyricUtils {
 
@@ -22,6 +23,13 @@ object LyricUtils {
   @JvmStatic
   suspend fun getLyricContent(musicModel: MusicModel): String {
     val source = musicModel.source
+    if (source == SPConfig.SOURCE_SODA) {
+      return try {
+        SodaApi.getLyricContent(musicModel)
+      } catch (_: Exception) {
+        ""
+      }
+    }
     if (source != "wy" && source != "qq" && source != "kg") {
       return ""
     }

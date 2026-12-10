@@ -9,11 +9,13 @@ import kotlinx.coroutines.launch
 import com.qymusic.app.R
 import com.qymusic.app.base.BaseMusicNavFragment
 import com.qymusic.app.config.Api
+import com.qymusic.app.config.SPConfig
 import com.qymusic.app.databinding.FragmentPlaylistInfoBinding
 import com.qymusic.app.model.PlayListModel
 import com.qymusic.app.model.QueryPlayListParams
 import com.qymusic.app.model.setupMusicRv
 import com.qymusic.app.utils.FavoriteRepository
+import com.qymusic.app.utils.SodaApi
 import com.qymusic.app.utils.addWithData
 import com.qymusic.app.utils.onLoad
 import com.qymusic.app.utils.query
@@ -30,11 +32,21 @@ class PlayListInfoFragment :
 
   override fun initData() {
     val args = PlayListInfoFragmentArgs.fromBundle(requireArguments())
+    val source = args.playlist.source.ifBlank { SPConfig.catalogSource() }
 
     binding.page.onLoad(this) { page ->
-      val playlist = Get<PlayListModel>(Api.catalog(Api.PLAYLIST_INFO)) {
-        query(QueryPlayListParams(pageNo = page.index, pageSize = 30, pid = args.playlist.id))
-      }.await()
+      val playlist = if (source == SPConfig.SOURCE_SODA) {
+        SodaApi.fetchPlaylistInfo(
+          cookie = SPConfig.sodaCookie(),
+          id = args.playlist.id,
+          pageNo = page.index,
+          pageSize = 30,
+        )
+      } else {
+        Get<PlayListModel>(Api.catalog(Api.PLAYLIST_INFO, source)) {
+          query(QueryPlayListParams(pageNo = page.index, pageSize = 30, pid = args.playlist.id))
+        }.await()
+      }
 
       binding.m = playlist
       currentPlaylist = playlist
@@ -85,7 +97,7 @@ class PlayListInfoFragment :
   private fun refreshFavoriteState() {
     val playlist = currentPlaylist ?: return
     lifecycleScope.launch {
-      applyFavoriteState(FavoriteRepository.isPlaylistFavorite(playlist.id))
+      applyFavoriteState(FavoriteRepository.isPlaylistFavorite(playlist.id, playlist.source))
     }
   }
 

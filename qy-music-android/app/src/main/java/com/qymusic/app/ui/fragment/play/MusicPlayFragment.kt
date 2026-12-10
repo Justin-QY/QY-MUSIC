@@ -563,9 +563,13 @@ class MusicPlayFragment :
     }
   }
 
-  override fun onMusicFavoriteChanged(musicId: Long, isFavorite: Boolean) {
-    Log.i(TAG, "onMusicFavoriteChanged: $musicId, isFavorite: $isFavorite")
-    super.onMusicFavoriteChanged(musicId, isFavorite)
+  override fun onMusicFavoriteChanged(
+    musicId: Long,
+    source: String,
+    isFavorite: Boolean
+  ) {
+    Log.i(TAG, "onMusicFavoriteChanged: $source:$musicId, isFavorite: $isFavorite")
+    super.onMusicFavoriteChanged(musicId, source, isFavorite)
   }
 
   /**

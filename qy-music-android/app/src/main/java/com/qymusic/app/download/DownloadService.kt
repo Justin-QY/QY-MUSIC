@@ -43,6 +43,7 @@ import com.qymusic.app.model.PlayInfo
 import com.qymusic.app.model.download.DownloadModel
 import com.qymusic.app.ui.activity.MainActivity
 import com.qymusic.app.utils.DownloadHelper
+import com.qymusic.app.utils.SodaApi
 import com.qymusic.app.utils.lyric.LyricUtils
 import java.io.File
 import java.io.FileOutputStream
@@ -316,18 +317,10 @@ class DownloadService : Service() {
         if (System.currentTimeMillis() - it.createAt > 3600000) {
           try {
             // 重新获取下载地址
-            val playInfo = Get<PlayInfo>(Api.PLAY_INFO) {
-              addQuery("id", it.musicId)
-              addQuery("bridge", it.musicBridge)
-              addQuery("source", it.source ?: "wy")
-              if (it.source == "kg") {
-                addQuery("kgCookie", SPConfig.kugouCookie())
-              }
-              addQuery("name", it.name)
-              addQuery("singer", it.artist)
-              addQuery("album", it.album)
-              addQuery("duration", it.duration)
-            }.await()
+            val playInfo = fetchPlayInfo(
+              MusicModel.from(it).copy(sourceId = it.musicId.toString()),
+              it.musicBridge,
+            )
 
             val updatedModel = it.copy(
               downloadUrl = playInfo.url,
@@ -417,19 +410,7 @@ class DownloadService : Service() {
   private suspend fun prepareDownload(musicModel: MusicModel, bridge: MusicBridge) =
     coroutineScope {
       // 获取下载地址
-      val playInfo = Get<PlayInfo>(Api.PLAY_INFO) {
-        addQuery("id", musicModel.id)
-        addQuery("bridge", bridge.level)
-        addQuery("source", musicModel.source)
-        addQuery("sourceId", musicModel.sourceId)
-        if (musicModel.source == "kg") {
-          addQuery("kgCookie", SPConfig.kugouCookie())
-        }
-        addQuery("name", musicModel.showName)
-        addQuery("singer", musicModel.artist)
-        addQuery("album", musicModel.album)
-        addQuery("duration", musicModel.duration)
-      }.await()
+      val playInfo = fetchPlayInfo(musicModel, bridge.level)
 
       val lyricFile = DownloadHelper.getLyricFilePath(this@DownloadService, musicModel)
       if (!lyricFile.exists()) {
@@ -470,6 +451,30 @@ class DownloadService : Service() {
         fileSize = fileSize
       )
     }
+
+  private suspend fun fetchPlayInfo(musicModel: MusicModel, bridge: String): PlayInfo {
+    if (musicModel.source == SPConfig.SOURCE_SODA) {
+      return SodaApi.resolvePlayInfo(musicModel, bridge)
+    }
+    return coroutineScope {
+      Get<PlayInfo>(Api.PLAY_INFO) {
+        addQuery("id", musicModel.id)
+        addQuery("bridge", bridge)
+        addQuery("source", musicModel.source)
+        addQuery("sourceId", musicModel.sourceId)
+        if (musicModel.source == SPConfig.SOURCE_KUGOU) {
+          addQuery("kgCookie", SPConfig.kugouCookie())
+        }
+        if (musicModel.source == SPConfig.SOURCE_QQ) {
+          addQuery("qqCookie", SPConfig.qqCookie())
+        }
+        addQuery("name", musicModel.showName)
+        addQuery("singer", musicModel.artist)
+        addQuery("album", musicModel.album)
+        addQuery("duration", musicModel.duration)
+      }.await()
+    }
+  }
 
   /**
    * 添加下载任务到下载队列中

@@ -4,19 +4,20 @@ import com.qymusic.app.QYMusicApplication
 import com.qymusic.app.config.SPConfig
 
 /**
- * 平台登录态（网易云 / QQ / 酷狗）云同步。
+ * 平台登录态（网易云 / QQ / 酷狗 / 汽水）云同步。
  *
  * - 平台登录或退出时自动上传 / 删除云端记录；
  * - 登录 QY 账号后拉一次云端记录并落地到本地；
  * - 用 updatedAt 判断云端和本地谁更新，避免旧数据覆盖新登录。
  */
 object CredentialSync {
-  private val PLATFORMS = listOf("wy", "qq", "kg")
+  private val PLATFORMS = listOf("wy", "qq", "kg", "qs")
 
   fun localCredentials(): List<CredentialDto> = listOf(
     CredentialDto(platform="wy", cookie=SPConfig.neteaseCookie(), uid=SPConfig.neteaseUid().toString(), nickname=SPConfig.neteaseNickname(), avatar=SPConfig.neteaseAvatar()),
     CredentialDto(platform="qq", cookie=SPConfig.qqCookie(), uid=SPConfig.qqUin(), nickname=SPConfig.qqNickname(), avatar=SPConfig.qqAvatar()),
     CredentialDto(platform="kg", cookie=SPConfig.kugouCookie(), uid=SPConfig.kugouUid().toString(), nickname=SPConfig.kugouNickname(), avatar=SPConfig.kugouAvatar()),
+    CredentialDto(platform="qs", cookie=SPConfig.sodaCookie(), uid=SPConfig.sodaUid().toString(), nickname=SPConfig.sodaNickname(), avatar=SPConfig.sodaAvatar()),
   ).filter { it.cookie.isNotBlank() }
 
   suspend fun backupNow() {
@@ -52,12 +53,14 @@ object CredentialSync {
       SPConfig.clearNeteaseLogin()
       SPConfig.clearQqLogin()
       SPConfig.clearKugouLogin()
+      SPConfig.clearSodaLogin()
       for (dto in list) {
         if (dto.cookie.isBlank()) continue
         when (dto.platform) {
           "wy" -> SPConfig.saveNeteaseLogin(dto.cookie,dto.uid.toLongOrNull() ?: 0,dto.nickname,dto.avatar)
           "qq" -> SPConfig.saveQqLogin(dto.cookie,dto.uid,dto.nickname,dto.avatar)
           "kg" -> SPConfig.saveKugouLogin(dto.cookie,dto.uid.toLongOrNull() ?: 0,dto.nickname,dto.avatar)
+          "qs" -> SPConfig.saveSodaLogin(dto.cookie,dto.uid.toLongOrNull() ?: 0,dto.nickname,dto.avatar)
         }
         SPConfig.setCredentialUpdatedAt(dto.platform,dto.updatedAt ?: 0)
       }
@@ -87,6 +90,10 @@ object CredentialSync {
       "kg" -> {
         cookie = SPConfig.kugouCookie(); uid = SPConfig.kugouUid().toString()
         nickname = SPConfig.kugouNickname(); avatar = SPConfig.kugouAvatar()
+      }
+      "qs" -> {
+        cookie = SPConfig.sodaCookie(); uid = SPConfig.sodaUid().toString()
+        nickname = SPConfig.sodaNickname(); avatar = SPConfig.sodaAvatar()
       }
       else -> {
         cookie = SPConfig.neteaseCookie(); uid = SPConfig.neteaseUid().toString()
@@ -138,6 +145,9 @@ object CredentialSync {
           "kg" -> SPConfig.saveKugouLogin(
             dto.cookie, dto.uid.toLongOrNull() ?: 0L, dto.nickname, dto.avatar
           )
+          "qs" -> SPConfig.saveSodaLogin(
+            dto.cookie, dto.uid.toLongOrNull() ?: 0L, dto.nickname, dto.avatar
+          )
           "wy" -> SPConfig.saveNeteaseLogin(
             dto.cookie, dto.uid.toLongOrNull() ?: 0L, dto.nickname, dto.avatar
           )
@@ -153,7 +163,8 @@ object CredentialSync {
     applying = true
     try {
       SPConfig.clearNeteaseLogin(); SPConfig.clearQqLogin(); SPConfig.clearKugouLogin()
-      listOf("wy", "qq", "kg").forEach { SPConfig.setCredentialUpdatedAt(it, 0L) }
+      SPConfig.clearSodaLogin()
+      PLATFORMS.forEach { SPConfig.setCredentialUpdatedAt(it, 0L) }
     } finally { applying = false }
   }
 }

@@ -32,7 +32,7 @@ import java.util.regex.Pattern;
 public class AccountService {
 
     private static final Pattern EMAIL = Pattern.compile("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$");
-    private static final Set<String> PLATFORMS = Set.of("wy", "qq", "kg");
+    private static final Set<String> PLATFORMS = Set.of("wy", "qq", "kg", "qs");
 
     @Resource
     private JdbcTemplate jdbcTemplate;

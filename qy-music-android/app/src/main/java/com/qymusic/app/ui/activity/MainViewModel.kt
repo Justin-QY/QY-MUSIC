@@ -183,6 +183,7 @@ class MainViewModel : ViewModel() {
         Intent(IntentActions.FAVORITE)
           .setPackage(QYMusicApplication.context.packageName)
           .putExtra(IntentExtras.MUSIC_ID, model.id)
+          .putExtra(IntentExtras.SOURCE, model.source)
           .putExtra(IntentExtras.FAVORITE, model.isFavorite)
       )
     }

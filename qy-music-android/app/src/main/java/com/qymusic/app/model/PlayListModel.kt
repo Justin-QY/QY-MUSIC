@@ -16,6 +16,8 @@ data class PlayListModel (
   val uname: String = "",
   val userName: String = "",
   val tag: String = "",
+  /** 歌单所属平台；为空时沿用当前曲库，兼容旧缓存和服务端数据。 */
+  val source: String = "",
   val musicList: List<MusicModel> = emptyList()
 ): java.io.Serializable {
 

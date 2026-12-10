@@ -13,9 +13,11 @@ import kotlinx.coroutines.launch
 import com.qymusic.app.R
 import com.qymusic.app.base.BaseMusicNavFragment
 import com.qymusic.app.config.Api
+import com.qymusic.app.config.SPConfig
 import com.qymusic.app.databinding.FragmentFavoritePlaylistsBinding
 import com.qymusic.app.model.PlayListModel
 import com.qymusic.app.utils.FavoriteRepository
+import com.qymusic.app.utils.SodaApi
 import com.qymusic.app.utils.preserveScrollState
 
 /**
@@ -65,6 +67,7 @@ class FavoritePlaylistsFragment :
           uname = it.author,
           userName = it.author,
           desc = it.desc,
+          source = it.source,
         )
       }
       binding.rv.models = playlists.toMutableList()
@@ -89,11 +92,21 @@ class FavoritePlaylistsFragment :
   private fun addToQueue(model: PlayListModel) {
     viewLifecycleOwner.lifecycleScope.launch {
       val songs = runCatching {
-        Get<PlayListModel>(Api.catalog(Api.PLAYLIST_INFO)) {
-          addQuery("pid", model.id)
-          addQuery("pageNo", 1)
-          addQuery("pageSize", 200)
-        }.await().musicList
+        val source = model.source.ifBlank { SPConfig.catalogSource() }
+        if (source == SPConfig.SOURCE_SODA) {
+          SodaApi.fetchPlaylistInfo(
+            cookie = SPConfig.sodaCookie(),
+            id = model.id,
+            pageNo = 1,
+            pageSize = 100,
+          ).musicList
+        } else {
+          Get<PlayListModel>(Api.catalog(Api.PLAYLIST_INFO, source)) {
+            addQuery("pid", model.id)
+            addQuery("pageNo", 1)
+            addQuery("pageSize", 200)
+          }.await().musicList
+        }
       }.getOrNull().orEmpty()
 
       if (songs.isEmpty()) {

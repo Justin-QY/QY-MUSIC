@@ -145,11 +145,12 @@ object FavoriteRepository {
       .apply()
   }
 
-  suspend fun isPlaylistFavorite(playlistId: Long): Boolean = withIO {
+  suspend fun isPlaylistFavorite(playlistId: Long, source: String = ""): Boolean = withIO {
     if (playlistId <= 0L) {
       return@withIO false
     }
-    loadPlaylists().any { it.id == playlistId }
+    val effectiveSource = source.ifBlank { SPConfig.catalogSource() }
+    loadPlaylists().any { it.id == playlistId && it.source == effectiveSource }
   }
 
   /** @return 切换后是否已收藏 */
@@ -157,8 +158,9 @@ object FavoriteRepository {
     if (model.id <= 0L) {
       return@withIO false
     }
+    val source = model.source.ifBlank { SPConfig.catalogSource() }
     val list = loadPlaylists().toMutableList()
-    val index = list.indexOfFirst { it.id == model.id }
+    val index = list.indexOfFirst { it.id == model.id && it.source == source }
     val favorite = if (index >= 0) {
       list.removeAt(index)
       false
@@ -170,7 +172,7 @@ object FavoriteRepository {
           cover = model.img.ifBlank { model.img700 },
           author = model.uname.ifBlank { model.userName },
           desc = model.desc,
-          source = SPConfig.catalogSource(),
+          source = source,
         )
       )
       true

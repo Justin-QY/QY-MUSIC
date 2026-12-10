@@ -5,6 +5,7 @@ mod audio;
 mod model;
 #[cfg(windows)]
 mod mv_window;
+mod soda;
 mod store;
 mod theme;
 #[cfg(windows)]
@@ -67,7 +68,7 @@ use store::{audio_cache_dir, audio_cache_marker, trim_audio_cache, PlatformAccou
 use theme::{Icon, Palette, ACCENT};
 
 const DESKTOP_VERSION: &str = env!("CARGO_PKG_VERSION");
-const DESKTOP_BUILD_CODE: u64 = 103;
+const DESKTOP_BUILD_CODE: u64 = 104;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PageKind {
@@ -203,6 +204,7 @@ impl SyncSender {
 
 struct PlaylistDetail {
     id: i64,
+    source: String,
     meta: Option<PlayList>,
     songs: Vec<Music>,
     page: i64,
@@ -1172,9 +1174,10 @@ impl App {
                     self.lyric_for = Some(key.clone());
                     self.lyric_lines.clear();
                     let api = self.api.clone();
+                    let soda_cookie = self.store.soda.cookie.clone();
                     let tx = self.sync_sender();
                     self.rt.spawn(async move {
-                        if let Ok(text) = api.lyric(&track.to_music()).await {
+                        if let Ok(text) = api.lyric(&track.to_music(), &soda_cookie).await {
                             let _ = tx.send(Msg::Lyric { key, text });
                         }
                     });
@@ -1432,6 +1435,7 @@ impl App {
         self.store.netease = PlatformAccount::default();
         self.store.qq = PlatformAccount::default();
         self.store.kugou = PlatformAccount::default();
+        self.store.soda = PlatformAccount::default();
         self.store.credential_updated_at.clear();
         self.store.sync_session_id.clear();
         self.store.sync_token.clear();
@@ -1469,7 +1473,7 @@ impl App {
         if token.is_empty() {
             return;
         }
-        for platform in ["wy", "qq", "kg"] {
+        for platform in ["wy", "qq", "kg", "qs"] {
             let account = self.store.platform(platform).clone();
             let known = self
                 .store
@@ -1592,10 +1596,16 @@ impl App {
     }
 
     fn open_playlist(&mut self, id: i64) {
+        let source = self.store.catalog_source.clone();
+        self.open_playlist_source(id, &source);
+    }
+
+    fn open_playlist_source(&mut self, id: i64, source: &str) {
         self.back_page = self.page;
         self.page = PageKind::PlaylistView;
         self.detail = Some(PlaylistDetail {
             id,
+            source: source.to_string(),
             meta: None,
             songs: Vec::new(),
             page: 0,
@@ -1613,8 +1623,14 @@ impl App {
         }
         let api = self.api.clone();
         let tx = self.tx.clone();
+        let source = self
+            .detail
+            .as_ref()
+            .map(|detail| detail.source.clone())
+            .unwrap_or_else(|| self.store.catalog_source.clone());
+        let soda_cookie = self.store.soda.cookie.clone();
         self.rt.spawn(async move {
-            match api.playlist_info(id, page, 30).await {
+            match api.playlist_info(&source, id, page, 30, &soda_cookie).await {
                 Ok(data) => {
                     let _ = tx.send(Msg::Playlist { data, page, append });
                 }
@@ -1913,6 +1929,17 @@ impl App {
                                 });
                                 return;
                             }
+                            "verify" => {
+                                let _ = tx.send(Msg::QrStatus {
+                                    generation,
+                                    status: if poll.message.trim().is_empty() {
+                                        "汽水要求短信验证，请改用 Cookie 登录".to_string()
+                                    } else {
+                                        poll.message
+                                    },
+                                });
+                                return;
+                            }
                             _ => {}
                         }
                     }
@@ -2071,15 +2098,17 @@ impl App {
         let quality = self.store.quality.clone();
         let qq_cookie = self.store.qq.cookie.clone();
         let kg_cookie = self.store.kugou.cookie.clone();
+        let soda_cookie = self.store.soda.cookie.clone();
         for platform in ["wy", "qq", "kg"] {
             let api = self.api.clone();
             let tx = self.tx.clone();
             let quality = quality.clone();
             let qq_cookie = qq_cookie.clone();
             let kg_cookie = kg_cookie.clone();
+            let soda_cookie = soda_cookie.clone();
             self.rt.spawn(async move {
                 let item = api
-                    .lx_test_platform(platform, &quality, &qq_cookie, &kg_cookie)
+                    .lx_test_platform(platform, &quality, &qq_cookie, &kg_cookie, &soda_cookie)
                     .await;
                 let _ = tx.send(Msg::LxTest(item));
             });
@@ -2210,6 +2239,8 @@ impl App {
         let quality = self.store.quality.clone();
         let qq_cookie = self.store.qq.cookie.clone();
         let kg_cookie = self.store.kugou.cookie.clone();
+        let soda_cookie = self.store.soda.cookie.clone();
+        let play_soda_cookie = soda_cookie.clone();
         let official = self.store.official_source;
         let lx = self.store.lx_source;
         let api = self.api.clone();
@@ -2225,7 +2256,15 @@ impl App {
             }
 
             let info = match api
-                .play_info(&play_music, &quality, &qq_cookie, &kg_cookie, official, lx)
+                .play_info(
+                    &play_music,
+                    &quality,
+                    &qq_cookie,
+                    &kg_cookie,
+                    &play_soda_cookie,
+                    official,
+                    lx,
+                )
                 .await
             {
                 Ok(info) if !info.url.trim().is_empty() => info,
@@ -2297,9 +2336,10 @@ impl App {
 
         let api = self.api.clone();
         let tx = self.tx.clone();
+        let soda_cookie = self.store.soda.cookie.clone();
         let key = (music.source.clone(), music.id);
         self.rt.spawn(async move {
-            if let Ok(text) = api.lyric(&music).await {
+            if let Ok(text) = api.lyric(&music, &soda_cookie).await {
                 let _ = tx.send(Msg::Lyric { key, text });
             }
         });
@@ -2409,16 +2449,26 @@ impl App {
     }
 
     fn toggle_favorite_playlist(&mut self, playlist: &PlayList) {
-        if let Some(pos) = self
-            .store
-            .favorite_playlists
-            .iter()
-            .position(|p| p.id == playlist.id)
-        {
+        let source = if playlist.source.is_empty() {
+            self.store.catalog_source.clone()
+        } else {
+            playlist.source.clone()
+        };
+        let legacy_source = self.store.catalog_source.clone();
+        if let Some(pos) = self.store.favorite_playlists.iter().position(|item| {
+            item.id == playlist.id
+                && if item.source.is_empty() {
+                    legacy_source == source
+                } else {
+                    item.source == source
+                }
+        }) {
             self.store.favorite_playlists.remove(pos);
             self.toast("已取消收藏歌单");
         } else {
-            self.store.favorite_playlists.push(playlist.clone());
+            let mut favorite = playlist.clone();
+            favorite.source = source;
+            self.store.favorite_playlists.push(favorite);
             self.toast("已收藏歌单");
         }
         self.save_store();
@@ -2668,6 +2718,9 @@ impl App {
                     self.web_login_pending = None;
                 }
                 self.toast(format!("已登录：{}", account.nickname));
+                if !self.store.account_token.is_empty() {
+                    self.upload_credentials();
+                }
                 if self.cloud.platform == platform {
                     self.load_cloud_data();
                 }
@@ -2942,6 +2995,7 @@ impl App {
                     self.store.netease = PlatformAccount::default();
                     self.store.qq = PlatformAccount::default();
                     self.store.kugou = PlatformAccount::default();
+                    self.store.soda = PlatformAccount::default();
                     self.store.credential_updated_at.clear();
                     // 先通知服务端离开上一个账号的会话（此时带的是上一个账号的凭证）
                     let api = self.api.clone();
@@ -3173,7 +3227,7 @@ impl App {
             theme::section_title(ui, "我的每日推荐");
             let songs = self.home_cloud_songs.clone();
             let favs = Api::favorite_keys(&self.store.favorite_songs);
-            let current = self.player.current().map(|m| m.id);
+            let current = self.player.current().map(|m| (m.source.clone(), m.id));
             let playing = self.is_playing();
             if let Some(action) = song_list(
                 ui,
@@ -3288,7 +3342,7 @@ impl App {
             );
             ui.add_space(4.0);
             ui.label(
-                RichText::new("在网易云 / QQ音乐 / 酷狗中查找歌曲、歌手或专辑")
+                RichText::new("在网易云 / QQ音乐 / 酷狗 / 汽水中查找歌曲、歌手或专辑")
                     .size(13.0)
                     .color(p.weak),
             );
@@ -3337,7 +3391,12 @@ impl App {
                 if theme::segmented(
                     ui,
                     &mut self.search_source,
-                    &[("wy", "网易云"), ("qq", "QQ音乐"), ("kg", "酷狗")],
+                    &[
+                        ("wy", "网易云"),
+                        ("qq", "QQ音乐"),
+                        ("kg", "酷狗"),
+                        ("qs", "汽水"),
+                    ],
                 ) && !self.search_keyword.trim().is_empty()
                 {
                     self.do_search(true);
@@ -3523,7 +3582,12 @@ impl App {
                         let changed = theme::segmented(
                             ui,
                             &mut self.search_source,
-                            &[("wy", "网易云"), ("qq", "QQ音乐"), ("kg", "酷狗")],
+                            &[
+                                ("wy", "网易云"),
+                                ("qq", "QQ音乐"),
+                                ("kg", "酷狗"),
+                                ("qs", "汽水"),
+                            ],
                         );
                         if changed && !self.search_keyword.trim().is_empty() {
                             self.do_search(true);
@@ -3559,7 +3623,7 @@ impl App {
         ui.add_space(6.0);
         let songs = self.search_results.clone();
         let favs = Api::favorite_keys(&self.store.favorite_songs);
-        let current = self.player.current().map(|m| m.id);
+        let current = self.player.current().map(|m| (m.source.clone(), m.id));
         let playing = self.is_playing();
         if let Some(action) = song_list(
             ui,
@@ -3629,7 +3693,7 @@ impl App {
             }
             let songs = self.store.favorite_songs.clone();
             let favs = Api::favorite_keys(&self.store.favorite_songs);
-            let current = self.player.current().map(|m| m.id);
+            let current = self.player.current().map(|m| (m.source.clone(), m.id));
             let playing = self.is_playing();
             if let Some(action) = song_list(
                 ui,
@@ -3660,8 +3724,13 @@ impl App {
             let playlists = self.store.favorite_playlists.clone();
             let clicked = playlist_grid(ui, &mut self.textures, &playlists, 6);
             if let Some(index) = clicked {
-                let id = playlists[index].id;
-                self.open_playlist(id);
+                let playlist = &playlists[index];
+                let source = if playlist.source.is_empty() {
+                    self.store.catalog_source.clone()
+                } else {
+                    playlist.source.clone()
+                };
+                self.open_playlist_source(playlist.id, &source);
             }
         }
     }
@@ -3679,7 +3748,12 @@ impl App {
         if theme::segmented(
             ui,
             &mut platform,
-            &[("wy", "网易云"), ("qq", "QQ音乐"), ("kg", "酷狗")],
+            &[
+                ("wy", "网易云"),
+                ("qq", "QQ音乐"),
+                ("kg", "酷狗"),
+                ("qs", "汽水"),
+            ],
         ) {
             self.select_cloud_platform(&platform);
         }
@@ -3898,7 +3972,7 @@ impl App {
             theme::section_title(ui, "每日推荐");
             let songs = self.cloud.daily_songs.clone();
             let favs = Api::favorite_keys(&self.store.favorite_songs);
-            let current = self.player.current().map(|m| m.id);
+            let current = self.player.current().map(|m| (m.source.clone(), m.id));
             let playing = self.is_playing();
             if let Some(action) = song_list(
                 ui,
@@ -3927,7 +4001,7 @@ impl App {
             theme::section_title(ui, "我喜欢的音乐");
             let songs = self.cloud.liked.clone();
             let favs = Api::favorite_keys(&self.store.favorite_songs);
-            let current = self.player.current().map(|m| m.id);
+            let current = self.player.current().map(|m| (m.source.clone(), m.id));
             let playing = self.is_playing();
             if let Some(action) = song_list(
                 ui,
@@ -3956,7 +4030,8 @@ impl App {
             theme::section_title(ui, "我的歌单");
             let playlists = self.cloud.playlists.clone();
             if let Some(index) = playlist_grid(ui, &mut self.textures, &playlists, 6) {
-                self.open_playlist(playlists[index].id);
+                let source = self.cloud.platform.clone();
+                self.open_playlist_source(playlists[index].id, &source);
                 return;
             }
         }
@@ -4571,7 +4646,7 @@ impl App {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 let favs = Api::favorite_keys(&self.store.favorite_songs);
-                let current = self.player.current().map(|m| m.id);
+                let current = self.player.current().map(|m| (m.source.clone(), m.id));
                 let playing = self.is_playing();
                 if let Some(action) = song_list(
                     ui,
@@ -4677,7 +4752,7 @@ impl App {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 let favs = Api::favorite_keys(&self.store.favorite_songs);
-                let current = self.player.current().map(|m| m.id);
+                let current = self.player.current().map(|m| (m.source.clone(), m.id));
                 let playing = self.is_playing();
                 if let Some(action) = song_list(
                     ui,
@@ -6366,6 +6441,7 @@ fn source_label(source: &str) -> &'static str {
     match source {
         "qq" => "QQ音乐",
         "kg" => "酷狗",
+        "qs" => "汽水",
         _ => "网易云",
     }
 }
@@ -6618,7 +6694,7 @@ fn song_list(
     ui: &mut egui::Ui,
     textures: &mut TextureCache,
     songs: &[Music],
-    current: Option<i64>,
+    current: Option<(String, i64)>,
     playing: bool,
     favorites: &HashSet<(String, i64)>,
     show_index: bool,
@@ -6631,7 +6707,9 @@ fn song_list(
     for (index, song) in songs.iter().enumerate() {
         let (rect, response) =
             ui.allocate_exact_size(egui::vec2(ui.available_width(), row_height), Sense::click());
-        let is_current = current == Some(song.id);
+        let is_current = current
+            .as_ref()
+            .is_some_and(|(source, id)| source == &song.source && *id == song.id);
         let hovered = response.hovered();
         let painter = ui.painter().clone();
 
