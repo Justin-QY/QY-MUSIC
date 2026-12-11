@@ -12,6 +12,11 @@
     <color name="apple_blue_soft">#260A84FF</color>
     <color name="apple_green">#FF30D158</color>
     <color name="apple_red">#FFFF453A</color>
+    <color name="settings_icon_indigo">#FF5E5CE6</color>
+    <color name="settings_icon_orange">#FFFF9F0A</color>
+    <color name="settings_icon_graphite">#FF8E8E93</color>
+    <color name="settings_icon_purple">#FFBF5AF2</color>
+    <color name="settings_icon_teal">#FF40C8E0</color>
 
     <color name="glass_card">@color/apple_surface</color>
     <color name="glass_stroke">@color/apple_separator</color>

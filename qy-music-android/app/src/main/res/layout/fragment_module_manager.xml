@@ -16,7 +16,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="22dp"
             android:layout_marginBottom="8dp"
-            android:text="已启用 · 长按拖动排序"
+            android:text="已启用"
             android:textAppearance="@style/TextAppearance.Material3.LabelLarge"
             android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -26,7 +26,6 @@
             android:layout_height="wrap_content"
             app:cardBackgroundColor="@color/module_card"
             app:cardCornerRadius="18dp"
-            app:cardElevation="1dp"
             app:contentPadding="6dp"
             app:strokeColor="@color/module_stroke"
             app:strokeWidth="1dp">
@@ -55,7 +54,6 @@
             android:layout_height="wrap_content"
             app:cardBackgroundColor="@color/module_card"
             app:cardCornerRadius="18dp"
-            app:cardElevation="1dp"
             app:contentPadding="6dp"
             app:strokeColor="@color/module_stroke"
             app:strokeWidth="1dp">
@@ -76,7 +74,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:padding="16dp"
-                    android:text="三个平台都已启用"
+                    android:text="全部平台已启用"
                     android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
                     android:textColor="?attr/colorOnSurfaceVariant"
                     android:visibility="gone" />

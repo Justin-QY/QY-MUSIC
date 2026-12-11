@@ -49,7 +49,7 @@ class NavManagerFragment :
   // ------------------------------------------------------------------ 默认启动页
 
   private fun syncStartPage() {
-    binding.tvStartPageState.text = "当前：${NavModules.startPage().title} · 点击切换"
+    binding.tvStartPageState.text = "当前：${NavModules.startPage().title}"
   }
 
   /**
@@ -178,7 +178,7 @@ class NavManagerFragment :
       }
       val index = items.filter { it.visible }
         .indexOfFirst { it.module.key == row.module.key }
-      return "底栏第 ${index + 1} 项 · 长按可排序"
+      return "第 ${index + 1} 项"
     }
   }
 }

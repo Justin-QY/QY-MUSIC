@@ -2,10 +2,11 @@
 
 放两个文件，后端会自动对外提供：
 
-- `update.json`：版本信息
+- `update.json`：Windows 桌面端版本信息
+- `android-update.json`：Android 版本信息
 - `qy-music-x.y.apk`：安装包本体（`/app/qy-music-x.y.apk`）
 
-`update.json` 格式：
+`android-update.json` 格式：
 
 ```json
 {
@@ -33,6 +34,8 @@ stat -c%s /opt/qy-music/update/qy-music-1.5.apk
 # 3. 修改 update.json（versionCode 必须大于当前线上版本）
 vi /opt/qy-music/update/update.json
 ```
+
+`/app/update.json` 会根据 `X-Client-Platform` 或 `User-Agent` 自动选择对应清单；旧版 Android 通过 OkHttp 请求时也会返回 Android 清单。Windows 桌面端继续读取 `update.json`。
 
 客户端启动时会在后台检查（6 小时一次），设置页也有「检查更新」可手动触发。
 下载后会校验 MD5 与签名，签名不一致的安装包不会被安装。

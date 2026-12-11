@@ -16,6 +16,11 @@
     <color name="apple_blue_soft">#1A0071E3</color>
     <color name="apple_green">#FF34C759</color>
     <color name="apple_red">#FFFF3B30</color>
+    <color name="settings_icon_indigo">#FF5856D6</color>
+    <color name="settings_icon_orange">#FFFF9500</color>
+    <color name="settings_icon_graphite">#FF636366</color>
+    <color name="settings_icon_purple">#FFAF52DE</color>
+    <color name="settings_icon_teal">#FF30B0C7</color>
 
     <!-- 旧名称保留为语义别名，避免页面与控件引用中断。 -->
     <color name="glass_card">@color/apple_surface</color>

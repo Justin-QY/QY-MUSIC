@@ -168,7 +168,11 @@ object AppUpdater {
     }
 
     private suspend fun CoroutineScope.fetchServer(): UpdateModel {
-        val model = Get<UpdateModel>(Api.BASE_API + UPDATE_JSON).await()
+        val model = Get<UpdateModel>(Api.BASE_API + UPDATE_JSON) {
+            addHeader("User-Agent", "QYMusic-Android/${BuildConfig.VERSION_NAME}")
+            addHeader("X-Client-Platform", "android")
+            addHeader("Cache-Control", "no-store")
+        }.await()
         if (model.versionCode <= 0L && model.versionName.isBlank()) {
             throw IllegalStateException("服务器未返回版本信息")
         }

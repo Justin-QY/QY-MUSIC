@@ -5,83 +5,31 @@
     android:layout_marginBottom="2dp"
     android:background="@drawable/bg_module_row"
     android:gravity="center_vertical"
-    android:minHeight="72dp"
+    android:minHeight="64dp"
     android:orientation="horizontal"
     android:paddingStart="12dp"
     android:paddingTop="8dp"
     android:paddingEnd="6dp"
     android:paddingBottom="8dp">
 
-    <TextView
-        android:id="@+id/tv_plugin_avatar"
+    <ImageView
+        android:id="@+id/iv_plugin_avatar"
         android:layout_width="40dp"
         android:layout_height="40dp"
-        android:background="@drawable/bg_icon_circle"
-        android:gravity="center"
-        android:text="网"
-        android:textAppearance="@style/TextAppearance.Material3.LabelLarge"
-        android:textColor="?attr/colorPrimary" />
+        android:contentDescription="平台图标"
+        android:scaleType="fitCenter"
+        android:src="@drawable/platform_netease" />
 
-    <LinearLayout
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="12dp"
-        android:layout_weight="1"
-        android:orientation="vertical">
-
-        <LinearLayout
-            android:layout_width="match_parent"
+    <TextView
+            android:id="@+id/tv_plugin_name"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/tv_plugin_name"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:text="网易云"
-                android:textAppearance="@style/TextAppearance.Material3.TitleMedium" />
-
-            <TextView
-                android:id="@+id/tv_plugin_version"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:text="0.5.9"
-                android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
-                android:textColor="?attr/colorOnSurfaceVariant" />
-
-            <TextView
-                android:id="@+id/tv_plugin_state"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:background="@drawable/bg_badge"
-                android:paddingStart="8dp"
-                android:paddingTop="2dp"
-                android:paddingEnd="8dp"
-                android:paddingBottom="2dp"
-                android:text="已启用"
-                android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
-                android:textColor="?attr/colorOnSecondaryContainer" />
-
-        </LinearLayout>
-
-        <TextView
-            android:id="@+id/tv_plugin_desc"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
+            android:layout_marginStart="12dp"
+            android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="云端歌单与我喜欢的音乐"
-            android:textAppearance="@style/TextAppearance.Material3.BodySmall"
-            android:textColor="?attr/colorOnSurfaceVariant" />
-
-    </LinearLayout>
+            android:text="网易云"
+            android:textAppearance="@style/TextAppearance.Material3.TitleMedium" />
 
     <ImageView
         android:layout_width="22dp"

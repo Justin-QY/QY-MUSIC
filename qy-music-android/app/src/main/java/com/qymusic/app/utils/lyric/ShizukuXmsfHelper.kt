@@ -73,9 +73,9 @@ object ShizukuXmsfHelper {
 
   /** 设置页副标题：未安装 / 未运行 / 未授权 / 已启用 */
   fun statusLabel(context: Context): String = when {
-    !isShizukuInstalled(context) -> "未安装 Shizuku，点击了解"
-    !isBinderAlive() -> "Shizuku 未运行，点击打开"
-    !hasPermission() -> "未授权，点击授权"
+    !isShizukuInstalled(context) -> "未安装"
+    !isBinderAlive() -> "未运行"
+    !hasPermission() -> "未授权"
     else -> "已启用兼容模式"
   }
 

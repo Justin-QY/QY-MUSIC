@@ -38,14 +38,16 @@
                     <FrameLayout
                         android:layout_width="40dp"
                         android:layout_height="40dp"
-                        android:background="@drawable/bg_icon_circle">
+                        android:background="@drawable/bg_settings_icon"
+                        android:backgroundTint="@color/settings_icon_graphite">
 
                         <ImageView
                             android:layout_width="22dp"
                             android:layout_height="22dp"
                             android:layout_gravity="center"
                             android:contentDescription="存储位置"
-                            android:src="@drawable/ic_storage_24" />
+                            android:src="@drawable/ic_storage_24"
+                            app:tint="@android:color/white" />
 
                     </FrameLayout>
 
@@ -153,14 +155,16 @@
                     <FrameLayout
                         android:layout_width="40dp"
                         android:layout_height="40dp"
-                        android:background="@drawable/bg_icon_circle">
+                        android:background="@drawable/bg_settings_icon"
+                        android:backgroundTint="@color/apple_blue">
 
                         <ImageView
                             android:layout_width="22dp"
                             android:layout_height="22dp"
                             android:layout_gravity="center"
                             android:contentDescription="音频缓存"
-                            android:src="@drawable/baseline_queue_music_24" />
+                            android:src="@drawable/baseline_queue_music_24"
+                            app:tint="@android:color/white" />
 
                     </FrameLayout>
 
@@ -220,14 +224,16 @@
                     <FrameLayout
                         android:layout_width="40dp"
                         android:layout_height="40dp"
-                        android:background="@drawable/bg_icon_circle">
+                        android:background="@drawable/bg_settings_icon"
+                        android:backgroundTint="@color/settings_icon_purple">
 
                         <ImageView
                             android:layout_width="22dp"
                             android:layout_height="22dp"
                             android:layout_gravity="center"
                             android:contentDescription="图片缓存"
-                            android:src="@drawable/ic_photo_24" />
+                            android:src="@drawable/ic_photo_24"
+                            app:tint="@android:color/white" />
 
                     </FrameLayout>
 
@@ -287,14 +293,16 @@
                     <FrameLayout
                         android:layout_width="40dp"
                         android:layout_height="40dp"
-                        android:background="@drawable/bg_icon_circle">
+                        android:background="@drawable/bg_settings_icon"
+                        android:backgroundTint="@color/apple_green">
 
                         <ImageView
                             android:layout_width="22dp"
                             android:layout_height="22dp"
                             android:layout_gravity="center"
                             android:contentDescription="下载文件"
-                            android:src="@drawable/baseline_download_24" />
+                            android:src="@drawable/baseline_download_24"
+                            app:tint="@android:color/white" />
 
                     </FrameLayout>
 
@@ -354,14 +362,16 @@
                     <FrameLayout
                         android:layout_width="40dp"
                         android:layout_height="40dp"
-                        android:background="@drawable/bg_icon_circle">
+                        android:background="@drawable/bg_settings_icon"
+                        android:backgroundTint="@color/settings_icon_orange">
 
                         <ImageView
                             android:layout_width="22dp"
                             android:layout_height="22dp"
                             android:layout_gravity="center"
                             android:contentDescription="临时与日志缓存"
-                            android:src="@drawable/ic_description_24" />
+                            android:src="@drawable/ic_description_24"
+                            app:tint="@android:color/white" />
 
                     </FrameLayout>
 
@@ -375,7 +385,7 @@
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="临时 / 日志缓存"
+                            android:text="临时缓存"
                             android:textAppearance="@style/TextAppearance.Material3.TitleMedium" />
 
                         <TextView

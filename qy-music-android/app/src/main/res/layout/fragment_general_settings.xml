@@ -39,7 +39,8 @@
                 <FrameLayout
                     android:layout_width="40dp"
                     android:layout_height="40dp"
-                    android:background="@drawable/bg_icon_circle">
+                    android:background="@drawable/bg_settings_icon"
+                    android:backgroundTint="@color/settings_icon_orange">
 
                     <ImageView
                         android:layout_width="22dp"
@@ -47,7 +48,7 @@
                         android:layout_gravity="center"
                         android:contentDescription="后台保活"
                         android:src="@drawable/baseline_battery_bolt_24"
-                        app:tint="?attr/colorPrimary" />
+                        app:tint="@android:color/white" />
 
                 </FrameLayout>
 
@@ -114,7 +115,8 @@
                 <FrameLayout
                     android:layout_width="40dp"
                     android:layout_height="40dp"
-                    android:background="@drawable/bg_icon_circle">
+                    android:background="@drawable/bg_settings_icon"
+                    android:backgroundTint="@color/settings_icon_graphite">
 
                     <ImageView
                         android:layout_width="22dp"
@@ -122,7 +124,7 @@
                         android:layout_gravity="center"
                         android:contentDescription="存储管理"
                         android:src="@drawable/ic_storage_24"
-                        app:tint="?attr/colorPrimary" />
+                        app:tint="@android:color/white" />
 
                 </FrameLayout>
 

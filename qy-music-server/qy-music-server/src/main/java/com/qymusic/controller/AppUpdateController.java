@@ -7,12 +7,14 @@ import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.Locale;
 
 /**
  * App 在线更新。
@@ -36,8 +38,15 @@ public class AppUpdateController {
 
     @GetMapping("/update.json")
     @Operation(summary = "获取最新版本信息")
-    public ResponseEntity<byte[]> updateInfo() throws IOException {
-        File file = new File(updateDir, "update.json");
+    public ResponseEntity<byte[]> updateInfo(
+            @RequestHeader(value = "X-Client-Platform", required = false) String clientPlatform,
+            @RequestHeader(value = "User-Agent", required = false) String userAgent
+    ) throws IOException {
+        boolean androidClient = isAndroidClient(clientPlatform, userAgent);
+        File androidFile = new File(updateDir, "android-update.json");
+        File file = androidClient && androidFile.isFile()
+                ? androidFile
+                : new File(updateDir, "update.json");
         if (!file.isFile()) {
             return ResponseEntity.notFound().build();
         }
@@ -47,5 +56,16 @@ public class AppUpdateController {
                 .contentType(MediaType.APPLICATION_JSON)
                 .contentLength(file.length())
                 .body(Files.readAllBytes(file.toPath()));
+    }
+
+    static boolean isAndroidClient(String clientPlatform, String userAgent) {
+        if ("android".equalsIgnoreCase(clientPlatform)) {
+            return true;
+        }
+        if ("desktop".equalsIgnoreCase(clientPlatform)) {
+            return false;
+        }
+        String ua = userAgent == null ? "" : userAgent.toLowerCase(Locale.ROOT);
+        return ua.contains("qymusic-android") || ua.startsWith("okhttp/");
     }
 }

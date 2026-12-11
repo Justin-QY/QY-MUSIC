@@ -177,14 +177,16 @@
                     <FrameLayout
                         android:layout_width="40dp"
                         android:layout_height="40dp"
-                        android:background="@drawable/bg_icon_circle">
+                        android:background="@drawable/bg_settings_icon"
+                        android:backgroundTint="@color/apple_blue">
 
                         <ImageView
                             android:layout_width="22dp"
                             android:layout_height="22dp"
                             android:layout_gravity="center"
                             android:contentDescription="翻译"
-                            android:src="@drawable/ic_translate" />
+                            android:src="@drawable/ic_translate"
+                            app:tint="@android:color/white" />
 
                     </FrameLayout>
 
@@ -229,7 +231,8 @@
                     <FrameLayout
                         android:layout_width="40dp"
                         android:layout_height="40dp"
-                        android:background="@drawable/bg_icon_circle">
+                        android:background="@drawable/bg_settings_icon"
+                        android:backgroundTint="@color/settings_icon_purple">
 
                         <ImageView
                             android:layout_width="22dp"
@@ -237,7 +240,7 @@
                             android:layout_gravity="center"
                             android:contentDescription="超级岛"
                             android:src="@drawable/baseline_lyrics_24"
-                            app:tint="?attr/colorPrimary" />
+                            app:tint="@android:color/white" />
 
                     </FrameLayout>
 
@@ -251,7 +254,7 @@
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="澎湃 OS 超级岛歌词"
+                            android:text="超级岛歌词"
                             android:textAppearance="@style/TextAppearance.Material3.TitleMedium" />
 
                     </LinearLayout>
@@ -284,7 +287,8 @@
                     <FrameLayout
                         android:layout_width="40dp"
                         android:layout_height="40dp"
-                        android:background="@drawable/bg_icon_circle">
+                        android:background="@drawable/bg_settings_icon"
+                        android:backgroundTint="@color/settings_icon_graphite">
 
                         <TextView
                             android:layout_width="wrap_content"
@@ -292,7 +296,7 @@
                             android:layout_gravity="center"
                             android:text="S"
                             android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                            android:textColor="?attr/colorPrimary" />
+                            android:textColor="@android:color/white" />
 
                     </FrameLayout>
 
@@ -306,7 +310,7 @@
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="超级岛增强（Shizuku）"
+                            android:text="超级岛增强"
                             android:textAppearance="@style/TextAppearance.Material3.TitleMedium" />
 
                         <TextView
@@ -350,7 +354,8 @@
                     <FrameLayout
                         android:layout_width="40dp"
                         android:layout_height="40dp"
-                        android:background="@drawable/bg_icon_circle">
+                        android:background="@drawable/bg_settings_icon"
+                        android:backgroundTint="@color/settings_icon_orange">
 
                         <TextView
                             android:layout_width="wrap_content"
@@ -358,7 +363,7 @@
                             android:layout_gravity="center"
                             android:text="诊"
                             android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                            android:textColor="?attr/colorPrimary" />
+                            android:textColor="@android:color/white" />
 
                     </FrameLayout>
 
@@ -380,7 +385,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="查看系统是否允许提升为实况通知"
+                            android:text="查看状态"
                             android:textAppearance="@style/TextAppearance.Material3.BodySmall"
                             android:textColor="?attr/colorOnSurfaceVariant" />
 

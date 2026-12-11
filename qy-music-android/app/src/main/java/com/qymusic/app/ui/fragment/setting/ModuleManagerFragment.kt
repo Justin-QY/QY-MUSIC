@@ -27,29 +27,23 @@ class ModuleManagerFragment :
   private data class PluginInfo(
     val platform: String,
     val name: String,
-    val version: String,
-    val desc: String,
-    val avatar: String,
+    val avatarRes: Int,
   )
 
   private companion object {
-    /** 插件版本先写死在客户端，等插件自带上报后再从插件读取 */
+    /** 云端平台的展示顺序、名称与官方图标 */
     val PLUGINS = listOf(
       PluginInfo(
-        SPConfig.CLOUD_NETEASE, "网易云", "0.5.9",
-        "云端歌单、我喜欢的音乐与收藏歌手", "网"
+        SPConfig.CLOUD_NETEASE, "网易云", R.drawable.platform_netease
       ),
       PluginInfo(
-        SPConfig.CLOUD_QQ, "QQ音乐", "0.7.5",
-        "QQ 音乐云端歌单与收藏", "Q"
+        SPConfig.CLOUD_QQ, "QQ音乐", R.drawable.platform_qq
       ),
       PluginInfo(
-        SPConfig.CLOUD_KUGOU, "酷狗", "0.3.0",
-        "酷狗概念版云端歌单，支持签到领 VIP", "酷"
+        SPConfig.CLOUD_KUGOU, "酷狗", R.drawable.platform_kugou
       ),
       PluginInfo(
-        SPConfig.CLOUD_SODA, "汽水", "0.1.0",
-        "汽水账号与个人歌单", "汽"
+        SPConfig.CLOUD_SODA, "汽水", R.drawable.platform_soda
       ),
     )
   }
@@ -84,10 +78,9 @@ class ModuleManagerFragment :
     binding.llDisabled.removeAllViews()
     disabled.forEach { item ->
       val row = ItemModulePluginDisabledBinding.inflate(layoutInflater, binding.llDisabled, false)
-      row.tvPluginAvatar.text = item.avatar
+      row.ivPluginAvatar.setImageResource(item.avatarRes)
+      row.ivPluginAvatar.contentDescription = item.name
       row.tvPluginName.text = item.name
-      row.tvPluginVersion.text = item.version
-      row.tvPluginDesc.text = item.desc
       row.switchPlugin.isChecked = false
       row.switchPlugin.contentDescription = "启用${item.name}云端平台"
       row.switchPlugin.setOnCheckedChangeListener { _, checked ->
@@ -148,10 +141,9 @@ class ModuleManagerFragment :
     override fun onBindViewHolder(holder: Holder, position: Int) {
       val item = items[position]
       with(holder.itemBinding) {
-        tvPluginAvatar.text = item.avatar
+        ivPluginAvatar.setImageResource(item.avatarRes)
+        ivPluginAvatar.contentDescription = item.name
         tvPluginName.text = item.name
-        tvPluginVersion.text = item.version
-        tvPluginDesc.text = item.desc
         // 复用行时先摘掉监听，避免复用时把旧状态写回配置
         switchPlugin.setOnCheckedChangeListener(null)
         switchPlugin.isChecked = true

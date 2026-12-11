@@ -18,25 +18,18 @@
             android:paddingEnd="16dp"
             android:paddingBottom="28dp">
 
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:lineSpacingExtra="2dp"
-                android:text="管理歌曲从哪里获取播放链接：官方音源与落雪 LX 脚本。"
-                android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-                android:textColor="?attr/colorOnSurfaceVariant" />
-
             <!-- 概览 -->
             <com.google.android.material.card.MaterialCardView
                 style="@style/Widget.Material3.CardView.Filled"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
-                app:cardBackgroundColor="?attr/colorSecondaryContainer"
+                app:cardBackgroundColor="@color/apple_surface"
                 app:cardCornerRadius="18dp"
-                app:cardElevation="1dp"
-                app:contentPadding="18dp">
+                app:cardElevation="0dp"
+                app:contentPadding="18dp"
+                app:strokeColor="@color/glass_stroke"
+                app:strokeWidth="1dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -54,7 +47,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="0"
-                            android:textColor="?attr/colorOnSecondaryContainer"
+                            android:textColor="?attr/colorPrimary"
                             android:textSize="40sp"
                             android:textStyle="bold" />
 
@@ -65,7 +58,7 @@
                             android:layout_marginBottom="6dp"
                             android:text="个脚本音源可用"
                             android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                            android:textColor="?attr/colorOnSecondaryContainer" />
+                            android:textColor="?attr/colorOnSurface" />
 
                     </LinearLayout>
 
@@ -195,14 +188,6 @@
                                 android:text="落雪脚本"
                                 android:textAppearance="@style/TextAppearance.Material3.TitleMedium" />
 
-                            <TextView
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="2dp"
-                                android:text="服务端 LX 脚本解析"
-                                android:textAppearance="@style/TextAppearance.Material3.BodySmall"
-                                android:textColor="?attr/colorOnSurfaceVariant" />
-
                         </LinearLayout>
 
                         <com.google.android.material.materialswitch.MaterialSwitch
@@ -211,14 +196,6 @@
                             android:layout_height="wrap_content" />
 
                     </LinearLayout>
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="14dp"
-                        android:text="播放顺序固定为：官方 → 落雪，可按需关闭任意来源（至少保留一个）。"
-                        android:textAppearance="@style/TextAppearance.Material3.BodySmall"
-                        android:textColor="?attr/colorOnSurfaceVariant" />
 
                 </LinearLayout>
 
@@ -268,14 +245,6 @@
                                 android:layout_height="wrap_content"
                                 android:text="服务器脚本"
                                 android:textAppearance="@style/TextAppearance.Material3.TitleMedium" />
-
-                            <TextView
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="2dp"
-                                android:text="由服务器提供，无需手动导入"
-                                android:textAppearance="@style/TextAppearance.Material3.BodySmall"
-                                android:textColor="?attr/colorOnSurfaceVariant" />
 
                         </LinearLayout>
 
@@ -376,14 +345,6 @@
                                 android:text="本地脚本"
                                 android:textAppearance="@style/TextAppearance.Material3.TitleMedium" />
 
-                            <TextView
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="2dp"
-                                android:text="仅保存在本机，不会上传服务器"
-                                android:textAppearance="@style/TextAppearance.Material3.BodySmall"
-                                android:textColor="?attr/colorOnSurfaceVariant" />
-
                         </LinearLayout>
 
                         <TextView
@@ -406,8 +367,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:lineSpacingExtra="3dp"
-                        android:text="还没有导入本地脚本。想使用自己的脚本，可以从文件导入。"
+                        android:text="暂无本地脚本"
                         android:textAppearance="@style/TextAppearance.Material3.BodySmall"
                         android:textColor="?attr/colorOnSurfaceVariant" />
 

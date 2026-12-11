@@ -93,8 +93,7 @@ class InterfaceSettingsFragment :
     updateCatalogButtons()
     syncAskSwitchToggle()
     binding.tvLyricSettingsState.text = lyricSummary()
-    binding.tvNavManagerState.text =
-      "${NavModules.visible().size} 个模块显示在底栏，点击管理"
+    binding.tvNavManagerState.text = "${NavModules.visible().size} 个模块"
     binding.tvCloudManagerState.text =
       "${SPConfig.enabledCloudPlatforms().size} 个平台已启用，点击管理"
     binding.tvSearchSourceState.text =
@@ -189,11 +188,7 @@ class InterfaceSettingsFragment :
   }
 
   private fun updateAskSwitchHint(enabled: Boolean) {
-    binding.tvAskSwitchCatalogHint.text = if (enabled) {
-      "已开启：登录成功后，首页曲库自动切到该平台"
-    } else {
-      "已关闭：登录后保留当前首页曲库"
-    }
+    binding.tvAskSwitchCatalogHint.text = if (enabled) "已开启" else "已关闭"
   }
 
   private fun styleCatalogButton(view: android.widget.TextView, selected: Boolean) {

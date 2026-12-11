@@ -79,14 +79,21 @@
                 android:paddingEnd="16dp"
                 android:paddingBottom="16dp">
 
-                <TextView
+                <FrameLayout
                     android:layout_width="40dp"
                     android:layout_height="40dp"
-                    android:background="@drawable/bg_icon_circle"
-                    android:gravity="center"
-                    android:text="启"
-                    android:textAppearance="@style/TextAppearance.Material3.LabelLarge"
-                    android:textColor="?attr/colorPrimary" />
+                    android:background="@drawable/bg_settings_icon"
+                    android:backgroundTint="@color/settings_icon_indigo">
+
+                    <ImageView
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:layout_gravity="center"
+                        android:contentDescription="默认启动页"
+                        android:src="@drawable/ic_home_24"
+                        app:tint="@android:color/white" />
+
+                </FrameLayout>
 
                 <LinearLayout
                     android:layout_width="0dp"
@@ -106,7 +113,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="当前：首页 · 点击切换"
+                        android:text="当前：首页"
                         android:textAppearance="@style/TextAppearance.Material3.BodySmall"
                         android:textColor="?attr/colorOnSurfaceVariant" />
 

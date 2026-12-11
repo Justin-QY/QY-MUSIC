@@ -37,7 +37,8 @@
                     <FrameLayout
                         android:layout_width="40dp"
                         android:layout_height="40dp"
-                        android:background="@drawable/bg_icon_circle">
+                        android:background="@drawable/bg_settings_icon"
+                        android:backgroundTint="@color/settings_icon_indigo">
 
                         <ImageView
                             android:layout_width="22dp"
@@ -45,7 +46,7 @@
                             android:layout_gravity="center"
                             android:contentDescription="主题"
                             android:src="@drawable/ic_moon"
-                            app:tint="?attr/colorPrimary" />
+                            app:tint="@android:color/white" />
 
                     </FrameLayout>
 
@@ -178,7 +179,7 @@
                     android:layout_marginTop="20dp" android:gravity="center_vertical" android:orientation="horizontal">
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
                         <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="首页显示个人推荐" android:textAppearance="@style/TextAppearance.Material3.TitleMedium" />
-                        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="开启后显示当前曲库已登录账号的推荐；关闭后显示普通推荐" android:textAppearance="@style/TextAppearance.Material3.BodySmall" android:textColor="?attr/colorOnSurfaceVariant" />
+                        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="当前曲库账号" android:textAppearance="@style/TextAppearance.Material3.BodySmall" android:textColor="?attr/colorOnSurfaceVariant" />
                     </LinearLayout>
                     <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/switch_personal_home" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:contentDescription="首页显示个人推荐" />
                 </LinearLayout>
@@ -207,7 +208,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
                             android:lineSpacingExtra="2dp"
-                            android:text="登录成功后自动切换；关闭则保留当前曲库"
+                            android:text="已开启"
                             android:textAppearance="@style/TextAppearance.Material3.BodySmall"
                             android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -253,7 +254,8 @@
                 <FrameLayout
                     android:layout_width="40dp"
                     android:layout_height="40dp"
-                    android:background="@drawable/bg_icon_circle">
+                    android:background="@drawable/bg_settings_icon"
+                    android:backgroundTint="@color/settings_icon_purple">
 
                     <ImageView
                         android:layout_width="22dp"
@@ -261,7 +263,7 @@
                         android:layout_gravity="center"
                         android:contentDescription="歌词设置"
                         android:src="@drawable/baseline_lyrics_24"
-                        app:tint="?attr/colorPrimary" />
+                        app:tint="@android:color/white" />
 
                 </FrameLayout>
 
@@ -325,14 +327,21 @@
                 android:paddingEnd="16dp"
                 android:paddingBottom="16dp">
 
-                <TextView
+                <FrameLayout
                     android:layout_width="40dp"
                     android:layout_height="40dp"
-                    android:background="@drawable/bg_icon_circle"
-                    android:gravity="center"
-                    android:text="云"
-                    android:textAppearance="@style/TextAppearance.Material3.LabelLarge"
-                    android:textColor="?attr/colorPrimary" />
+                    android:background="@drawable/bg_settings_icon"
+                    android:backgroundTint="@color/apple_blue">
+
+                    <ImageView
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:layout_gravity="center"
+                        android:contentDescription="云端管理"
+                        android:src="@drawable/ic_cloud_24"
+                        app:tint="@android:color/white" />
+
+                </FrameLayout>
 
                 <LinearLayout
                     android:layout_width="0dp"
@@ -397,14 +406,16 @@
                 <FrameLayout
                     android:layout_width="40dp"
                     android:layout_height="40dp"
-                    android:background="@drawable/bg_icon_circle">
+                    android:background="@drawable/bg_settings_icon"
+                    android:backgroundTint="@color/settings_icon_orange">
 
                     <ImageView
                         android:layout_width="22dp"
                         android:layout_height="22dp"
                         android:layout_gravity="center"
                         android:contentDescription="曲库搜索"
-                        android:src="@drawable/baseline_search_24" />
+                        android:src="@drawable/baseline_search_24"
+                        app:tint="@android:color/white" />
 
                 </FrameLayout>
 
@@ -471,7 +482,8 @@
                 <FrameLayout
                     android:layout_width="40dp"
                     android:layout_height="40dp"
-                    android:background="@drawable/bg_icon_circle">
+                    android:background="@drawable/bg_settings_icon"
+                    android:backgroundTint="@color/settings_icon_graphite">
 
                     <ImageView
                         android:layout_width="22dp"
@@ -479,7 +491,7 @@
                         android:layout_gravity="center"
                         android:contentDescription="底部导航"
                         android:src="@drawable/ic_home_24"
-                        app:tint="?attr/colorPrimary" />
+                        app:tint="@android:color/white" />
 
                 </FrameLayout>
 
@@ -501,7 +513,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="3 个模块显示在底栏"
+                        android:text="2 个模块"
                         android:textAppearance="@style/TextAppearance.Material3.BodySmall"
                         android:textColor="?attr/colorOnSurfaceVariant" />
 

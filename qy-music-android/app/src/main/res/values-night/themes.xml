@@ -21,6 +21,7 @@
         <item name="colorOutline">@color/apple_separator</item>
         <item name="colorOutlineVariant">@color/apple_separator</item>
         <item name="colorError">@color/apple_red</item>
+        <item name="elevationOverlayEnabled">false</item>
         <item name="android:colorAccent">@color/apple_blue</item>
         <item name="android:fontFamily">sans-serif</item>
         <item name="fontFamily">sans-serif</item>
