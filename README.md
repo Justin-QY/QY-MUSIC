@@ -7,7 +7,7 @@
 - Android：Kotlin，minSdk 24 / targetSdk 36
 - Windows 桌面：Rust + egui（eframe 0.31）
 - 服务端：Java 17 + Spring Boot 3.5 + MyBatis-Plus + MySQL 8 + Redis 7
-- 当前版本：Android **2.0.1（201）**；桌面 **2.0.0（200）**
+- 当前版本：Android **2.0.2（202）**；桌面 **2.0.2（202）**
 
 ---
 
@@ -136,19 +136,19 @@ app:
 /opt/qy-music/update/
 ├── update.json             # Windows 桌面端更新清单
 ├── android-update.json     # Android 更新清单
-└── qy-music-2.0.1.apk      # Android 最新 APK
+└── qy-music-2.0.2.apk      # Android 最新 APK
 ```
 
 `android-update.json` 示例：
 
 ```json
 {
-  "versionCode": 201,
-  "versionName": "2.0.1",
-  "url": "/app/qy-music-2.0.1.apk",
-  "backupUrl": "https://github.com/Justin-QY/QY-MUSIC/releases/download/v2.0.1-b201/QY-MUSIC-2.0.1.apk",
-  "size": 9730636,
-  "md5": "…",
+  "versionCode": 202,
+  "versionName": "2.0.2",
+  "url": "/app/qy-music-2.0.2.apk",
+  "backupUrl": "https://github.com/Justin-QY/QY-MUSIC/releases/download/v2.0.2-b202/QY-MUSIC-2.0.2.apk",
+  "size": 9731464,
+  "md5": "192947c325727acdc91b71bc8961528d",
   "minVersionCode": 0,
   "force": false,
   "updateTime": "2026-12-11",
@@ -184,8 +184,8 @@ app:
 
 | 平台 | 当前版本 | 更新通道 |
 |---|---|---|
-| Android | 2.0.1（201） | `android-update.json` |
-| Windows 桌面 | 2.0.0（200） | `update.json` |
+| Android | 2.0.2（202） | `android-update.json` |
+| Windows 桌面 | 2.0.2（202） | `update.json` |
 
 ---
 

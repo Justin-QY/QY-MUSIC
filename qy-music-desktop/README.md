@@ -38,7 +38,7 @@
 | 数据 | `serde` / `serde_json` |
 | 封面 | `image` + egui 纹理缓存 |
 
-接口请求与 Android 客户端一致：`Sign = md5("QYMusicNativeSalt" + Timestamp + Version)`，当前 `Version` 为 `200`。
+接口请求与 Android 客户端一致：`Sign = md5("QYMusicNativeSalt" + Timestamp + Version)`，当前 `Version` 为 `105`。
 
 ## 构建
 

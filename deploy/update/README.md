@@ -4,19 +4,19 @@
 
 - `update.json`：Windows 桌面端版本信息
 - `android-update.json`：Android 版本信息
-- `qy-music-x.y.apk`：安装包本体（`/app/qy-music-x.y.apk`）
+- `qy-music-x.y.z.apk`：安装包本体（`/app/qy-music-x.y.z.apk`）
 
 `android-update.json` 格式：
 
 ```json
 {
-  "versionCode": 5,
-  "versionName": "1.4",
-  "url": "/app/qy-music-1.4.apk",
-  "size": 14480215,
-  "md5": "安装包 MD5，小写十六进制",
+  "versionCode": 202,
+  "versionName": "2.0.2",
+  "url": "/app/qy-music-2.0.2.apk",
+  "size": 9731464,
+  "md5": "192947c325727acdc91b71bc8961528d",
   "changelog": "1. 新增设置页\n2. 支持在线更新",
-  "updateTime": "2026-11-13",
+  "updateTime": "2026-12-11",
   "force": false
 }
 ```
@@ -25,11 +25,11 @@
 
 ```bash
 # 1. 上传 APK
-scp QY-MUSIC-1.5.apk root@<server>:/opt/qy-music/update/qy-music-1.5.apk
+scp QY-MUSIC-2.0.2.apk root@<server>:/opt/qy-music/update/qy-music-2.0.2.apk
 
 # 2. 生成 MD5 / 大小
-md5sum /opt/qy-music/update/qy-music-1.5.apk
-stat -c%s /opt/qy-music/update/qy-music-1.5.apk
+md5sum /opt/qy-music/update/qy-music-2.0.2.apk
+stat -c%s /opt/qy-music/update/qy-music-2.0.2.apk
 
 # 3. 修改 update.json（versionCode 必须大于当前线上版本）
 vi /opt/qy-music/update/update.json
