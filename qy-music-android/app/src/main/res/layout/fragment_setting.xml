@@ -18,7 +18,7 @@
             android:paddingEnd="16dp"
             android:paddingBottom="28dp">
 
-<com.google.android.material.card.MaterialCardView style="@style/Widget.Material3.CardView.Filled" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" app:cardBackgroundColor="@color/glass_card" app:cardCornerRadius="24dp" app:cardElevation="0dp" app:strokeColor="@color/glass_stroke" app:strokeWidth="1dp">
+<com.google.android.material.card.MaterialCardView style="@style/Widget.Material3.CardView.Filled" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" app:cardBackgroundColor="@color/glass_card" app:cardCornerRadius="18dp" app:cardElevation="1dp" app:strokeColor="@color/glass_stroke" app:strokeWidth="1dp">
                     <!-- 设备同步入口 -->
                     <LinearLayout
                         android:id="@+id/item_device_sync"
@@ -43,7 +43,7 @@
                                 android:layout_height="22dp"
                                 android:layout_gravity="center"
                                 android:contentDescription="账号管理"
-                                android:src="@drawable/ic_link"
+                                android:src="@drawable/ic_account_sync_24"
                                 app:tint="?attr/colorPrimary" />
 
                         </FrameLayout>
@@ -90,8 +90,8 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
                 app:cardBackgroundColor="@color/glass_card"
-                app:cardCornerRadius="24dp"
-                app:cardElevation="0dp"
+                app:cardCornerRadius="18dp"
+                app:cardElevation="1dp"
                 app:contentPadding="0dp"
                 app:strokeColor="@color/glass_stroke"
                 app:strokeWidth="1dp">
@@ -156,8 +156,8 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
                 app:cardBackgroundColor="@color/glass_card"
-                app:cardCornerRadius="24dp"
-                app:cardElevation="0dp"
+                app:cardCornerRadius="18dp"
+                app:cardElevation="1dp"
                 app:contentPadding="0dp"
                 app:strokeColor="@color/glass_stroke"
                 app:strokeWidth="1dp">
@@ -189,7 +189,7 @@
                                 android:layout_height="22dp"
                                 android:layout_gravity="center"
                                 android:contentDescription="音质"
-                                android:src="@drawable/baseline_high_quality_24" />
+                                android:src="@drawable/ic_audio_quality_24" />
 
                         </FrameLayout>
 
@@ -239,8 +239,8 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
                 app:cardBackgroundColor="@color/glass_card"
-                app:cardCornerRadius="24dp"
-                app:cardElevation="0dp"
+                app:cardCornerRadius="18dp"
+                app:cardElevation="1dp"
                 app:contentPadding="0dp"
                 app:strokeColor="@color/glass_stroke"
                 app:strokeWidth="1dp">
@@ -268,7 +268,7 @@
                             android:layout_height="22dp"
                             android:layout_gravity="center"
                             android:contentDescription="音源"
-                            android:src="@drawable/ic_link" />
+                            android:src="@drawable/baseline_queue_music_24" />
 
                     </FrameLayout>
 
@@ -303,8 +303,8 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
                 app:cardBackgroundColor="@color/glass_card"
-                app:cardCornerRadius="24dp"
-                app:cardElevation="0dp"
+                app:cardCornerRadius="18dp"
+                app:cardElevation="1dp"
                 app:contentPadding="0dp"
                 app:strokeColor="@color/glass_stroke"
                 app:strokeWidth="1dp">
@@ -338,7 +338,7 @@
                                 android:layout_height="22dp"
                                 android:layout_gravity="center"
                                 android:contentDescription="通用设置"
-                                android:src="@drawable/ic_globe"
+                                android:src="@drawable/ic_settings_sliders_24"
                                 app:tint="?attr/colorPrimary" />
 
                         </FrameLayout>
@@ -379,8 +379,8 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
                 app:cardBackgroundColor="@color/glass_card"
-                app:cardCornerRadius="24dp"
-                app:cardElevation="0dp"
+                app:cardCornerRadius="18dp"
+                app:cardElevation="1dp"
                 app:contentPadding="0dp"
                 app:strokeColor="@color/glass_stroke"
                 app:strokeWidth="1dp">

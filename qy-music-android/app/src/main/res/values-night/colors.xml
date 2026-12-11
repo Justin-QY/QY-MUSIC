@@ -1,14 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 设置页磨砂玻璃（深色） -->
-    <color name="glass_card">#B31B212B</color>
-    <color name="glass_stroke">#33FFFFFF</color>
-    <color name="glass_selected">#805B6984</color>
-    <color name="glass_track">#50202A40</color>
-    <color name="glass_menu">#F2232B38</color>
+    <color name="apple_background">#FF000000</color>
+    <color name="apple_surface">#FF1C1C1E</color>
+    <color name="apple_surface_secondary">#FF2C2C2E</color>
+    <color name="apple_text_primary">#FFF5F5F7</color>
+    <color name="apple_text_secondary">#FFA1A1A6</color>
+    <color name="apple_text_muted">#FF8E8E93</color>
+    <color name="apple_separator">#FF38383A</color>
+    <color name="apple_blue">#FF0A84FF</color>
+    <color name="apple_blue_hover">#FF409CFF</color>
+    <color name="apple_blue_soft">#260A84FF</color>
+    <color name="apple_green">#FF30D158</color>
+    <color name="apple_red">#FFFF453A</color>
 
-    <!-- 云端管理页：深色下的实心卡片与行底色 -->
-    <color name="module_card">#FF1B1F27</color>
-    <color name="module_row">#FF252B35</color>
-    <color name="module_stroke">#1FFFFFFF</color>
+    <color name="glass_card">@color/apple_surface</color>
+    <color name="glass_stroke">@color/apple_separator</color>
+    <color name="glass_selected">@color/apple_surface_secondary</color>
+    <color name="glass_track">@color/apple_background</color>
+    <color name="glass_menu">#F21C1C1E</color>
+    <color name="qy_danger">@color/apple_red</color>
+    <color name="qy_danger_soft">#26FF453A</color>
+
+    <color name="module_card">@color/apple_surface</color>
+    <color name="module_row">@color/apple_surface_secondary</color>
+    <color name="module_stroke">@color/apple_separator</color>
 </resources>

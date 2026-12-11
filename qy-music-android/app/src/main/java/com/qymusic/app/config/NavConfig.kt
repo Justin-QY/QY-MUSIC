@@ -1,20 +1,17 @@
 package com.qymusic.app.config
 
 import androidx.navigation.NavDestination
-import com.qymusic.app.R
+import androidx.navigation.fragment.FragmentNavigator
 
-//private val hideToolbarDestinations = setOf<Int>(
-//  // R.id.homeFragment
-//)
+private const val SETTINGS_FRAGMENT_PREFIX = "com.qymusic.app.ui.fragment.setting."
 
-private val hideBottomNavDestinations = setOf<Int>(
-  // R.id.homeFragment
-)
-
-//fun NavDestination.shouldShowToolbar(): Boolean {
-//  return this.id !in hideToolbarDestinations
-//}
-
-fun NavDestination.shouldShowBottomNav(): Boolean {
-  return this.id !in hideBottomNavDestinations
+/**
+ * 设置模块只承载配置项，不显示全局迷你播放栏。
+ * 设置主页和所有二级页面都在同一包内，进入这些页面时统一隐藏。
+ */
+fun NavDestination.shouldShowPlayerBar(): Boolean {
+  if (this !is FragmentNavigator.Destination) {
+    return true
+  }
+  return className?.startsWith(SETTINGS_FRAGMENT_PREFIX) != true
 }

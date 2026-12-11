@@ -147,12 +147,12 @@ class MvPlayerActivity : ComponentActivity() {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <style>
-:root{color-scheme:dark;--red:#e82c3a;--text:#f4f4f7;--weak:#a4a4b2;--line:rgba(255,255,255,.12)}
+:root{color-scheme:dark;--accent:#0a84ff;--text:#f5f5f7;--weak:#a1a1a6;--line:rgba(255,255,255,.12)}
 *{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;background:#09090c;color:var(--text);font-family:"Microsoft YaHei UI","sans-serif";overflow:hidden}
 body{display:flex;flex-direction:column;justify-content:center;padding:14px}
 .stage{position:relative;width:100%;aspect-ratio:16/9;border-radius:18px;overflow:hidden;background:#000;box-shadow:0 20px 60px rgba(0,0,0,.55)}
 video{position:absolute;inset:0;width:100%;height:100%;background:#000}
-.error{position:absolute;inset:0;display:none;place-items:center;text-align:center;padding:24px;background:linear-gradient(135deg,#15151b,#09090c);color:var(--weak);line-height:1.7}
+.error{position:absolute;inset:0;display:none;place-items:center;text-align:center;padding:24px;background:#1c1c1e;color:var(--weak);line-height:1.7}
 .bar{display:flex;gap:14px;align-items:center;justify-content:space-between;padding:16px 6px 4px}
 .meta{min-width:0;flex:1}.title{font-size:18px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.artist{margin-top:4px;color:var(--weak);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 select{appearance:none;color:var(--text);background:rgba(255,255,255,.08);border:1px solid var(--line);border-radius:999px;padding:8px 30px 8px 12px;font:inherit;outline:none}

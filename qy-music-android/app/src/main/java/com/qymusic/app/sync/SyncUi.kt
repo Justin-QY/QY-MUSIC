@@ -31,8 +31,8 @@ import kotlinx.coroutines.launch
  */
 object SyncUi {
 
-  /** 和设置页圆形图标底色一致（主题色的 10%） */
-  private const val TINT_BG = 0x1A5B4DBB
+  /** 和设置页圆形图标底色一致（Apple 蓝的 10%） */
+  private const val TINT_BG = 0x1A0071E3
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 

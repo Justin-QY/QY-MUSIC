@@ -52,7 +52,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.qymusic.app.R
 import com.qymusic.app.config.SPConfig
-import com.qymusic.app.config.shouldShowBottomNav
+import com.qymusic.app.config.shouldShowPlayerBar
 import com.qymusic.app.databinding.ActivityMainBinding
 import com.qymusic.app.databinding.DialogTermsBinding
 import com.qymusic.app.download.DownloadService
@@ -500,7 +500,11 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
 
     navController.addOnDestinationChangedListener { controller, destination, arguments ->
       UiStateStore.lastNavDestination = destination.id
-      mainViewModel.changeBottomBarVisible(destination.shouldShowBottomNav())
+      val showPlayerBar = destination.shouldShowPlayerBar()
+      if (!showPlayerBar) {
+        mainViewModel.changeBottomBarExpand(false)
+      }
+      mainViewModel.changeBottomBarVisible(showPlayerBar)
       // 只有一级模块显示底部导航，设置/详情等子页面隐藏
       currentIsModule = com.qymusic.app.config.NavModules.find(destination.id) != null
       syncBottomNavVisibility()
@@ -727,15 +731,15 @@ class MainActivity : EngineActivity<ActivityMainBinding>(R.layout.activity_main)
       binding.bottomNav.animate()
         .alpha(1f)
         .translationY(0f)
-        .setDuration(140)
-        .setInterpolator(android.view.animation.LinearInterpolator())
+        .setDuration(240)
+        .setInterpolator(android.view.animation.PathInterpolator(0.25f, 0.1f, 0.25f, 1f))
         .start()
     } else {
       binding.bottomNav.animate()
         .alpha(0f)
         .translationY(binding.bottomNav.height.toFloat())
-        .setDuration(100)
-        .setInterpolator(android.view.animation.LinearInterpolator())
+        .setDuration(180)
+        .setInterpolator(android.view.animation.PathInterpolator(0.25f, 0.1f, 0.25f, 1f))
         .withEndAction {
           if (!bottomNavVisible || !currentIsModule || playerExpanded) {
             binding.bottomNav.visibility = View.INVISIBLE

@@ -11,8 +11,9 @@ use eframe::egui::{
     Frame, Margin, Rect, Response, RichText, Sense, Shadow, Shape, Stroke, StrokeKind, Ui, Vec2,
 };
 
-pub const ACCENT: Color32 = Color32::from_rgb(232, 44, 58);
-const ACCENT_HOVER: Color32 = Color32::from_rgb(247, 76, 88);
+pub const ACCENT: Color32 = Color32::from_rgb(0, 113, 227);
+const ACCENT_HOVER: Color32 = Color32::from_rgb(0, 119, 237);
+const SYSTEM_RED: Color32 = Color32::from_rgb(255, 59, 48);
 
 // ------------------------------------------------------------------ 配色
 
@@ -39,36 +40,36 @@ impl Palette {
         if light {
             Self {
                 dark: false,
-                bg: Color32::from_rgb(245, 245, 249),
-                panel: Color32::from_rgb(255, 255, 255),
+                bg: Color32::from_rgb(245, 245, 247),
+                panel: Color32::from_rgb(245, 245, 247),
                 card: Color32::from_rgb(255, 255, 255),
-                card_hover: Color32::from_rgb(242, 242, 248),
-                button: Color32::from_rgb(238, 238, 245),
-                stroke: Color32::from_rgb(228, 228, 236),
-                stroke_strong: Color32::from_rgb(208, 208, 220),
-                text: Color32::from_rgb(26, 26, 32),
-                weak: Color32::from_rgb(122, 122, 136),
-                accent: Color32::from_rgb(220, 38, 52),
-                accent_hover: Color32::from_rgb(236, 62, 74),
-                accent_soft: Color32::from_rgba_unmultiplied(220, 38, 52, 28),
-                input: Color32::from_rgb(245, 245, 250),
+                card_hover: Color32::from_rgb(239, 239, 244),
+                button: Color32::from_rgb(232, 232, 237),
+                stroke: Color32::from_rgb(229, 229, 234),
+                stroke_strong: Color32::from_rgb(209, 209, 214),
+                text: Color32::from_rgb(29, 29, 31),
+                weak: Color32::from_rgb(110, 110, 115),
+                accent: ACCENT,
+                accent_hover: ACCENT_HOVER,
+                accent_soft: Color32::from_rgba_unmultiplied(0, 113, 227, 26),
+                input: Color32::from_rgb(245, 245, 247),
             }
         } else {
             Self {
                 dark: true,
-                bg: Color32::from_rgb(18, 18, 23),
-                panel: Color32::from_rgb(12, 12, 16),
-                card: Color32::from_rgb(28, 28, 35),
-                card_hover: Color32::from_rgb(38, 38, 47),
-                button: Color32::from_rgb(35, 35, 44),
-                stroke: Color32::from_rgb(45, 45, 56),
-                stroke_strong: Color32::from_rgb(64, 64, 78),
-                text: Color32::from_rgb(236, 236, 242),
-                weak: Color32::from_rgb(150, 150, 165),
+                bg: Color32::from_rgb(9, 10, 13),
+                panel: Color32::from_rgb(9, 10, 13),
+                card: Color32::from_rgb(28, 28, 30),
+                card_hover: Color32::from_rgb(44, 44, 46),
+                button: Color32::from_rgb(44, 44, 46),
+                stroke: Color32::from_rgb(56, 56, 58),
+                stroke_strong: Color32::from_rgb(72, 72, 74),
+                text: Color32::from_rgb(245, 245, 247),
+                weak: Color32::from_rgb(161, 161, 166),
                 accent: ACCENT,
                 accent_hover: ACCENT_HOVER,
-                accent_soft: Color32::from_rgba_unmultiplied(232, 44, 58, 42),
-                input: Color32::from_rgb(23, 23, 29),
+                accent_soft: Color32::from_rgba_unmultiplied(10, 132, 255, 38),
+                input: Color32::from_rgb(28, 28, 30),
             }
         }
     }
@@ -100,7 +101,8 @@ impl Palette {
 pub fn setup_fonts(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
 
-    let latin = load_font(&mut fonts, "latin", "C:\\Windows\\Fonts\\segoeui.ttf", 0);
+    let latin = load_font(&mut fonts, "latin", "C:\\Windows\\Fonts\\SegUIVar.ttf", 0)
+        || load_font(&mut fonts, "latin", "C:\\Windows\\Fonts\\segoeui.ttf", 0);
     let cjk = load_font(&mut fonts, "cjk", "C:\\Windows\\Fonts\\msyh.ttc", 0)
         || load_font(&mut fonts, "cjk", "C:\\Windows\\Fonts\\simhei.ttf", 0);
     let bold = load_font(&mut fonts, "bold", "C:\\Windows\\Fonts\\msyhbd.ttc", 0);
@@ -203,20 +205,20 @@ fn visuals(p: &Palette) -> egui::Visuals {
     } else {
         egui::Visuals::light()
     };
-    let radius = CornerRadius::same(9);
+    let radius = CornerRadius::same(14);
     v.dark_mode = p.dark;
     v.panel_fill = p.panel;
     v.window_fill = p.card;
     v.window_stroke = Stroke::new(1.0_f32, p.stroke);
-    v.window_corner_radius = CornerRadius::same(14);
+    v.window_corner_radius = CornerRadius::same(22);
     v.window_shadow = Shadow {
-        offset: [0, 10],
-        blur: 30,
+        offset: [0, 6],
+        blur: 22,
         spread: 0,
-        color: Color32::from_black_alpha(if p.dark { 110 } else { 40 }),
+        color: Color32::from_black_alpha(if p.dark { 72 } else { 20 }),
     };
     v.popup_shadow = v.window_shadow;
-    v.menu_corner_radius = CornerRadius::same(10);
+    v.menu_corner_radius = CornerRadius::same(16);
     v.extreme_bg_color = p.input;
     v.faint_bg_color = p.card;
     v.code_bg_color = p.card_hover;
@@ -232,7 +234,7 @@ fn visuals(p: &Palette) -> egui::Visuals {
             bg_fill: p.card,
             weak_bg_fill: p.card,
             bg_stroke: Stroke::new(1.0_f32, p.stroke),
-            corner_radius: CornerRadius::same(10),
+            corner_radius: CornerRadius::same(18),
             fg_stroke: Stroke::new(1.0_f32, p.text),
             expansion: 0.0,
         },
@@ -285,9 +287,9 @@ fn spacing(_p: &Palette, mut scroll: egui::style::ScrollStyle) -> egui::Spacing 
     scroll.active_background_opacity = 0.0;
     scroll.interact_background_opacity = 0.12;
     egui::Spacing {
-        item_spacing: vec2(8.0, 6.0),
-        button_padding: vec2(14.0, 7.0),
-        interact_size: vec2(40.0, 30.0),
+        item_spacing: vec2(10.0, 8.0),
+        button_padding: vec2(16.0, 8.0),
+        interact_size: vec2(44.0, 34.0),
         slider_width: 120.0,
         slider_rail_height: 4.0,
         combo_width: 150.0,
@@ -383,12 +385,9 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color3
         }
         Icon::Rank => {
             let bars = [(-0.24, 0.24), (0.0, 0.44), (0.24, 0.33)];
+            let bar_stroke = Stroke::new(stroke.width.max(2.0), color);
             for (x, h) in bars {
-                painter.rect_filled(
-                    Rect::from_min_max(pt(x - 0.065, 0.32), pt(x + 0.065, 0.32 - h)),
-                    CornerRadius::same(2),
-                    color,
-                );
+                painter.line_segment([pt(x, 0.32), pt(x, 0.32 - h)], bar_stroke);
             }
         }
         Icon::Search => {
@@ -396,23 +395,42 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color3
             painter.line_segment([pt(0.12, 0.12), pt(0.32, 0.32)], stroke);
         }
         Icon::Heart => {
-            painter.circle_filled(pt(-0.14, -0.07), s * 0.17, color);
-            painter.circle_filled(pt(0.14, -0.07), s * 0.17, color);
-            painter.add(Shape::convex_polygon(
-                vec![pt(-0.305, -0.02), pt(0.305, -0.02), pt(0.0, 0.31)],
-                color,
-                Stroke::NONE,
+            painter.add(Shape::line(
+                vec![
+                    pt(0.0, 0.31),
+                    pt(-0.30, 0.03),
+                    pt(-0.33, -0.15),
+                    pt(-0.24, -0.29),
+                    pt(-0.10, -0.34),
+                    pt(0.0, -0.22),
+                    pt(0.10, -0.34),
+                    pt(0.24, -0.29),
+                    pt(0.33, -0.15),
+                    pt(0.30, 0.03),
+                    pt(0.0, 0.31),
+                ],
+                stroke,
             ));
         }
         Icon::Cloud => {
-            painter.circle_filled(pt(-0.16, 0.03), s * 0.17, color);
-            painter.circle_filled(pt(0.10, -0.02), s * 0.22, color);
-            painter.circle_filled(pt(-0.01, -0.13), s * 0.17, color);
-            painter.rect_filled(
-                Rect::from_min_max(pt(-0.31, 0.02), pt(0.28, 0.20)),
-                CornerRadius::same(3),
-                color,
-            );
+            painter.add(Shape::line(
+                vec![
+                    pt(-0.28, 0.21),
+                    pt(-0.34, 0.14),
+                    pt(-0.36, 0.04),
+                    pt(-0.32, -0.08),
+                    pt(-0.22, -0.17),
+                    pt(-0.09, -0.21),
+                    pt(0.04, -0.19),
+                    pt(0.15, -0.13),
+                    pt(0.22, -0.04),
+                    pt(0.29, 0.0),
+                    pt(0.34, 0.09),
+                    pt(0.29, 0.21),
+                    pt(-0.28, 0.21),
+                ],
+                stroke,
+            ));
         }
         Icon::Settings => {
             painter.circle_stroke(c, s * 0.22, stroke);
@@ -633,12 +651,12 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color3
     }
 }
 
-/// 左侧导航项：圆角悬停底 + 选中时左侧红色指示条。
+/// 左侧导航项：圆角悬停底 + 选中时左侧 Apple 蓝指示条。
 pub fn nav_item(ui: &mut Ui, icon: Icon, label: &str, selected: bool) -> Response {
     let p = Palette::for_ui(ui);
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(vec2(width, 42.0), Sense::click());
-    let radius = CornerRadius::same(10);
+    let radius = CornerRadius::same(14);
     let painter = ui.painter();
 
     if selected {
@@ -715,7 +733,7 @@ pub fn title_bar_button(ui: &mut Ui, icon: Icon, is_close: bool) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(46.0, 32.0), Sense::click());
     let (bg, color) = if is_close {
         if response.hovered() {
-            (ACCENT, Color32::WHITE)
+            (SYSTEM_RED, Color32::WHITE)
         } else {
             (Color32::TRANSPARENT, p.weak)
         }

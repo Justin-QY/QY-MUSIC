@@ -17,8 +17,8 @@
       android:layout_width="match_parent"
       android:layout_height="wrap_content"
       app:cardBackgroundColor="@color/glass_card"
-      app:cardCornerRadius="20dp"
-      app:cardElevation="0dp"
+      app:cardCornerRadius="18dp"
+      app:cardElevation="1dp"
       app:strokeColor="@color/glass_stroke"
       app:strokeWidth="1dp">
 
@@ -76,8 +76,8 @@
       android:layout_height="wrap_content"
       android:layout_marginTop="14dp"
       app:cardBackgroundColor="@color/glass_card"
-      app:cardCornerRadius="20dp"
-      app:cardElevation="0dp"
+      app:cardCornerRadius="18dp"
+      app:cardElevation="1dp"
       app:strokeColor="@color/glass_stroke"
       app:strokeWidth="1dp">
 
@@ -145,8 +145,8 @@
       android:layout_height="wrap_content"
       android:layout_marginTop="14dp"
       app:cardBackgroundColor="@color/glass_card"
-      app:cardCornerRadius="20dp"
-      app:cardElevation="0dp"
+      app:cardCornerRadius="18dp"
+      app:cardElevation="1dp"
       app:strokeColor="@color/glass_stroke"
       app:strokeWidth="1dp">
 
@@ -226,8 +226,8 @@
       android:layout_marginTop="14dp"
       android:visibility="gone"
       app:cardBackgroundColor="@color/glass_card"
-      app:cardCornerRadius="20dp"
-      app:cardElevation="0dp"
+      app:cardCornerRadius="18dp"
+      app:cardElevation="1dp"
       app:strokeColor="@color/glass_stroke"
       app:strokeWidth="1dp">
 
@@ -297,8 +297,8 @@
       android:foreground="?attr/selectableItemBackground"
       android:visibility="gone"
       app:cardBackgroundColor="@color/glass_card"
-      app:cardCornerRadius="20dp"
-      app:cardElevation="0dp"
+      app:cardCornerRadius="18dp"
+      app:cardElevation="1dp"
       app:strokeColor="@color/qy_danger_soft"
       app:strokeWidth="1dp">
 

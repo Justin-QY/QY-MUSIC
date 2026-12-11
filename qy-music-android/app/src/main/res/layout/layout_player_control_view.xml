@@ -89,7 +89,7 @@
         app:layout_constraintEnd_toEndOf="parent"
         android:layout_marginBottom="16dp"
         app:thumbColor="#FFFFFF"
-        app:trackColorActive="#FF6B6B"
+        app:trackColorActive="@color/apple_blue"
         app:trackColorInactive="#40FFFFFF" />
 
     <!-- 当前时间 -->

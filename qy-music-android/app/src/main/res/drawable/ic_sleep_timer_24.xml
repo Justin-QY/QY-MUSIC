@@ -5,15 +5,12 @@
     android:viewportWidth="24"
     android:viewportHeight="24">
 
-    <!-- 表盘外圈 -->
     <path
-        android:fillColor="@android:color/white"
-        android:fillType="evenOdd"
-        android:pathData="M12,2.5a9.5,9.5 0 1,0 0,19a9.5,9.5 0 1,0 0,-19zM12,4.5a7.5,7.5 0 1,1 0,15a7.5,7.5 0 1,1 0,-15z" />
-
-    <!-- 表盘内的弯月，表意「定时睡眠」 -->
-    <path
-        android:fillColor="@android:color/white"
-        android:pathData="M15.09,7.45A5.5,5.5 0 1,0 15.09,16.55A4.6,4.6 0 1,1 15.09,7.45Z" />
+        android:fillColor="@android:color/transparent"
+        android:pathData="M12,3A9,9 0,1 0,12,21A9,9 0,1 0,12,3Z M12,7V12L15.5,14"
+        android:strokeColor="@android:color/white"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.8" />
 
 </vector>

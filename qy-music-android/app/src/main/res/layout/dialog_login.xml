@@ -154,7 +154,7 @@
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:text="刷新二维码"
-                android:textColor="#6750A4"
+                android:textColor="@color/apple_blue"
                 android:textSize="13sp" />
 
         </LinearLayout>
@@ -247,7 +247,7 @@
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:text="获取验证码"
-                    android:textColor="#6750A4"
+                    android:textColor="@color/apple_blue"
                     android:textSize="13sp" />
 
             </LinearLayout>

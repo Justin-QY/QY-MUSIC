@@ -122,7 +122,7 @@ class CompactBottomNav @JvmOverloads constructor(
   }
 
   private fun renderSelected() {
-    val activeColor = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface)
+    val activeColor = MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary)
     val inactiveColor = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant)
     boundItems.forEach { bound ->
       val selected = bound.item.id == selectedItemId
@@ -135,9 +135,7 @@ class CompactBottomNav @JvmOverloads constructor(
       } else {
         Typeface.create("sans-serif", Typeface.NORMAL)
       }
-      (bound.indicator.background as? GradientDrawable)?.setColor(
-        if (selected) SELECTED_INDICATOR else Color.TRANSPARENT
-      )
+      (bound.indicator.background as? GradientDrawable)?.setColor(Color.TRANSPARENT)
     }
   }
 
@@ -154,7 +152,6 @@ class CompactBottomNav @JvmOverloads constructor(
     (value * resources.displayMetrics.density + 0.5f).toInt()
 
   private companion object {
-    const val SELECTED_INDICATOR = 0x66FFFFFF
     const val RIPPLE_COLOR = 0x1A000000
   }
 }

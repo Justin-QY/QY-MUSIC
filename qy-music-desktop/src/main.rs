@@ -55,7 +55,7 @@ use std::time::{Duration, Instant};
 use eframe::egui;
 use egui::{
     Align, Align2, Color32, FontId, Frame, Layout, Rect, Response, RichText, Sense, Stroke,
-    TextureHandle, TextureOptions, Vec2,
+    StrokeKind, TextureHandle, TextureOptions, Vec2,
 };
 
 use api::Api;
@@ -68,7 +68,7 @@ use store::{audio_cache_dir, audio_cache_marker, trim_audio_cache, PlatformAccou
 use theme::{Icon, Palette, ACCENT};
 
 const DESKTOP_VERSION: &str = env!("CARGO_PKG_VERSION");
-const DESKTOP_BUILD_CODE: u64 = 105;
+const DESKTOP_BUILD_CODE: u64 = 200;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PageKind {
@@ -5021,11 +5021,13 @@ impl App {
                 } else {
                     self.player.seek_preview.unwrap_or(position)
                 };
+                let player_side_width = 280.0;
+                let player_gap = 12.0;
 
                 ui.horizontal_centered(|ui| {
                     // ---- 左侧：封面与歌曲信息
                     ui.allocate_ui_with_layout(
-                        egui::vec2(252.0, 64.0),
+                        egui::vec2(player_side_width, 64.0),
                         Layout::left_to_right(Align::Center),
                         |ui| {
                             let cover = if let Some(track) = remote_track.as_ref() {
@@ -5109,50 +5111,57 @@ impl App {
                     );
 
                     // ---- 中间：播放控制与进度
-                    ui.add_space(12.0);
-                    let center_w = (ui.available_width() - 206.0).max(240.0);
+                    ui.add_space(player_gap);
+                    // 左右预留相同宽度，保证播放控制组相对整条播放器水平居中。
+                    let center_w =
+                        (ui.available_width() - (player_side_width + player_gap)).max(240.0);
                     ui.allocate_ui_with_layout(
                         egui::vec2(center_w, 80.0),
                         Layout::top_down(Align::Center),
                         |ui| {
+                            ui.spacing_mut().item_spacing.y = 0.0;
                             let controls_w = 36.0 + 14.0 + 46.0 + 14.0 + 36.0;
-                            ui.horizontal(|ui| {
-                                ui.add_space(((center_w - controls_w) * 0.5).max(0.0));
-                                ui.spacing_mut().item_spacing.x = 14.0;
-                                if theme::icon_button(ui, Icon::Prev, 36.0, false).clicked() {
-                                    if self.sync_joined() {
-                                        self.send_sync_kind("prev");
-                                    } else {
-                                        self.prev_track();
-                                    }
-                                }
-                                let can_play =
-                                    is_remote || has_track || !self.player.queue.is_empty();
-                                let shown_playing =
-                                    if is_remote { remote_playing } else { playing };
-                                if theme::play_button(ui, shown_playing, can_play).clicked() {
-                                    if is_remote {
-                                        self.send_sync_kind(if remote_playing {
-                                            "pause"
+                            ui.add_space(7.0);
+                            ui.allocate_ui_with_layout(
+                                egui::vec2(controls_w, 46.0),
+                                Layout::left_to_right(Align::Center),
+                                |ui| {
+                                    ui.spacing_mut().item_spacing.x = 14.0;
+                                    if theme::icon_button(ui, Icon::Prev, 36.0, false).clicked() {
+                                        if self.sync_joined() {
+                                            self.send_sync_kind("prev");
                                         } else {
-                                            "play"
-                                        });
-                                    } else if self.player.index.is_none()
-                                        && !self.player.queue.is_empty()
-                                    {
-                                        self.play_at(0);
-                                    } else {
-                                        self.toggle_play();
+                                            self.prev_track();
+                                        }
                                     }
-                                }
-                                if theme::icon_button(ui, Icon::Next, 36.0, false).clicked() {
-                                    if self.sync_joined() {
-                                        self.send_sync_kind("next");
-                                    } else {
-                                        self.next_track();
+                                    let can_play =
+                                        is_remote || has_track || !self.player.queue.is_empty();
+                                    let shown_playing =
+                                        if is_remote { remote_playing } else { playing };
+                                    if theme::play_button(ui, shown_playing, can_play).clicked() {
+                                        if is_remote {
+                                            self.send_sync_kind(if remote_playing {
+                                                "pause"
+                                            } else {
+                                                "play"
+                                            });
+                                        } else if self.player.index.is_none()
+                                            && !self.player.queue.is_empty()
+                                        {
+                                            self.play_at(0);
+                                        } else {
+                                            self.toggle_play();
+                                        }
                                     }
-                                }
-                            });
+                                    if theme::icon_button(ui, Icon::Next, 36.0, false).clicked() {
+                                        if self.sync_joined() {
+                                            self.send_sync_kind("next");
+                                        } else {
+                                            self.next_track();
+                                        }
+                                    }
+                                },
+                            );
                             ui.add_space(3.0);
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 8.0;
@@ -6541,11 +6550,17 @@ fn hero_banner(ui: &mut egui::Ui, p: &Palette) {
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 150.0), Sense::hover());
     let painter = ui.painter();
-    painter.rect_filled(rect, egui::CornerRadius::same(18), p.accent);
+    painter.rect_filled(rect, egui::CornerRadius::same(18), p.card);
+    painter.rect_stroke(
+        rect,
+        egui::CornerRadius::same(18),
+        Stroke::new(1.0_f32, p.stroke),
+        StrokeKind::Inside,
+    );
     painter.circle_filled(
         egui::pos2(rect.right() - 100.0, rect.center().y),
         58.0,
-        Color32::from_white_alpha(14),
+        p.accent_soft,
     );
     theme::paint_icon(
         painter,
@@ -6554,21 +6569,21 @@ fn hero_banner(ui: &mut egui::Ui, p: &Palette) {
             Vec2::splat(112.0),
         ),
         Icon::Lyrics,
-        Color32::from_white_alpha(38),
+        p.accent,
     );
     painter.text(
         egui::pos2(rect.left() + 32.0, rect.top() + 34.0),
         Align2::LEFT_TOP,
         "发现好音乐",
         theme::display(31.0),
-        Color32::WHITE,
+        p.text,
     );
     painter.text(
         egui::pos2(rect.left() + 34.0, rect.top() + 86.0),
         Align2::LEFT_TOP,
         "推荐歌单 · 排行榜 · 跨平台搜索",
         FontId::proportional(13.0),
-        Color32::from_white_alpha(225),
+        p.weak,
     );
 }
 

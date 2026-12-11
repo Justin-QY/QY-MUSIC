@@ -167,8 +167,8 @@
             android:layout_marginTop="14dp"
             android:visibility="gone"
             app:cardBackgroundColor="@color/glass_card"
-            app:cardCornerRadius="28dp"
-            app:cardElevation="0dp"
+            app:cardCornerRadius="18dp"
+            app:cardElevation="1dp"
             app:contentPadding="20dp"
             app:strokeColor="@color/glass_stroke"
             app:strokeWidth="1dp">
@@ -215,8 +215,8 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
             app:cardBackgroundColor="@color/glass_card"
-            app:cardCornerRadius="28dp"
-            app:cardElevation="0dp"
+            app:cardCornerRadius="18dp"
+            app:cardElevation="1dp"
             app:contentPadding="0dp"
             app:strokeColor="@color/glass_stroke"
             app:strokeWidth="1dp">
@@ -369,8 +369,8 @@
             android:layout_height="wrap_content"
             android:visibility="gone"
             app:cardBackgroundColor="@color/glass_card"
-            app:cardCornerRadius="28dp"
-            app:cardElevation="0dp"
+            app:cardCornerRadius="18dp"
+            app:cardElevation="1dp"
             app:contentPadding="18dp"
             app:strokeColor="@color/glass_stroke"
             app:strokeWidth="1dp">
@@ -437,8 +437,8 @@
             android:layout_marginTop="14dp"
             android:visibility="gone"
             app:cardBackgroundColor="@color/glass_card"
-            app:cardCornerRadius="28dp"
-            app:cardElevation="0dp"
+            app:cardCornerRadius="18dp"
+            app:cardElevation="1dp"
             app:contentPadding="18dp"
             app:strokeColor="@color/glass_stroke"
             app:strokeWidth="1dp">

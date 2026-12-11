@@ -37,7 +37,7 @@ class SettingFragment : BaseMusicAppbarFragment<FragmentSettingBinding>(R.layout
     }
 
     override fun initView() {
-        // 磨砂玻璃背景 + 透明 AppBar，让渐变透上来
+        // 设置页使用 Apple 灰底，AppBar 保持透明以延续同一背景。
         baseContentBinding.root.setBackgroundResource(R.drawable.bg_settings_glass)
         baseContentBinding.appbar.setBackgroundColor(Color.TRANSPARENT)
         baseContentBinding.toolbar.setBackgroundColor(Color.TRANSPARENT)

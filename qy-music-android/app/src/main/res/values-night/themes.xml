@@ -1,15 +1,36 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Base application theme. -->
-    <style name="Theme.QYMusic" parent="Theme.Material3.DynamicColors.DayNight.NoActionBar">
+    <style name="Theme.QYMusic" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="materialSwitchStyle">@style/Widget.QYMusic.SettingsSwitch</item>
-        <!-- Status bar color. -->
+        <item name="colorPrimary">@color/apple_blue</item>
+        <item name="colorOnPrimary">@color/white</item>
+        <item name="colorPrimaryContainer">@color/apple_blue_soft</item>
+        <item name="colorOnPrimaryContainer">@color/apple_blue</item>
+        <item name="colorSecondary">@color/apple_green</item>
+        <item name="colorOnSecondary">@color/white</item>
+        <item name="colorSecondaryContainer">@color/apple_blue_soft</item>
+        <item name="colorOnSecondaryContainer">@color/apple_blue</item>
+        <item name="colorSurface">@color/apple_surface</item>
+        <item name="colorOnSurface">@color/apple_text_primary</item>
+        <item name="colorSurfaceVariant">@color/apple_surface_secondary</item>
+        <item name="colorOnSurfaceVariant">@color/apple_text_secondary</item>
+        <item name="colorSurfaceContainerLowest">@color/apple_surface</item>
+        <item name="colorSurfaceContainerLow">@color/apple_surface</item>
+        <item name="colorSurfaceContainer">@color/apple_surface</item>
+        <item name="colorSurfaceContainerHigh">@color/apple_surface_secondary</item>
+        <item name="colorSurfaceContainerHighest">@color/apple_surface_secondary</item>
+        <item name="colorOutline">@color/apple_separator</item>
+        <item name="colorOutlineVariant">@color/apple_separator</item>
+        <item name="colorError">@color/apple_red</item>
+        <item name="android:colorAccent">@color/apple_blue</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="fontFamily">sans-serif</item>
+        <item name="android:windowBackground">@color/apple_background</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowTranslucentStatus">false</item>
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
         <item name="android:enforceNavigationBarContrast" tools:targetApi="29">false</item>
-        <!-- Customize your theme here. -->
     </style>
 
     <style name="MusicDialogFragmentTheme" parent="Theme.Material3.DayNight.BottomSheetDialog">
