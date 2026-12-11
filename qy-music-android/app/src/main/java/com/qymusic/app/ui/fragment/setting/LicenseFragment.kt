@@ -41,7 +41,7 @@ class LicenseFragment : BaseMusicAppbarFragment<FragmentLicenseBinding>(R.layout
         LicenseItem(
           "QPlayer 插件",
           "MIT",
-          "插件机制、音源声明与登录方式参考；仓库内 qplayer-plugins 为归档产物，未包含其源码",
+          "插件机制与音源声明参考；项目仓库不包含插件源码",
           "https://github.com/TIMER-err/qplayer-plugin-template"
         ),
         LicenseItem(

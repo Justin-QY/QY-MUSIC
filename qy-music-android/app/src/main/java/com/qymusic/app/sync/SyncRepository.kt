@@ -62,8 +62,11 @@ object SyncRepository {
     else snapshot.devices.firstOrNull { it.id == active }?.name
   }
 
-  fun deviceName(context: Context): String = SPConfig.syncDeviceName().ifBlank {
-    "${Build.MANUFACTURER} ${Build.MODEL}".trim().also { SPConfig.saveSyncDeviceName(it) }
+  fun deviceName(context: Context): String {
+    normalizeDeviceName(SPConfig.syncDeviceName())?.let { return it }
+    val fallback = "${Build.MANUFACTURER} ${Build.MODEL}".trim().ifBlank { "Android 设备" }
+    SPConfig.saveSyncDeviceName(fallback)
+    return fallback
   }
 
   /** 弹窗、页面、播放器并发接入时，只发一次请求，避免令牌互相作废。 */

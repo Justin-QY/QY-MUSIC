@@ -114,3 +114,14 @@ data class SyncRequest(
   val track: SyncTrack? = null,
   val queue: List<SyncTrack>? = null,
 )
+
+/** 规范化用户自定义设备名称；空名称和超长名称返回 null。 */
+internal fun normalizeDeviceName(value: String): String? {
+  val normalized = value
+    .filterNot { it.isISOControl() }
+    .replace(Regex("\\s+"), " ")
+    .trim()
+  return normalized.takeIf {
+    it.isNotEmpty() && it.codePointCount(0, it.length) <= 40
+  }
+}

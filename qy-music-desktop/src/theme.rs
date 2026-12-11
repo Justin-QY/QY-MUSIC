@@ -351,6 +351,7 @@ pub enum Icon {
     Video,
     /// 跨设备：显示器 + 手机
     Device,
+    Edit,
     Mail,
     Lock,
     Refresh,
@@ -560,6 +561,20 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color3
                 stroke,
                 StrokeKind::Middle,
             );
+        }
+        Icon::Edit => {
+            painter.add(Shape::line(
+                vec![
+                    pt(-0.29, 0.18),
+                    pt(-0.36, 0.34),
+                    pt(-0.20, 0.29),
+                    pt(0.25, -0.23),
+                    pt(0.15, -0.33),
+                    pt(-0.29, 0.18),
+                ],
+                stroke,
+            ));
+            painter.line_segment([pt(0.15, -0.33), pt(0.25, -0.23)], stroke);
         }
         Icon::Mail => {
             painter.rect_stroke(

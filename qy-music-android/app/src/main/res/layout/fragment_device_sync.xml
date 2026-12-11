@@ -260,16 +260,27 @@
               android:textAppearance="@style/TextAppearance.Material3.TitleMedium" />
 
             <TextView
+              android:id="@+id/tv_device_summary"
               android:layout_width="match_parent"
               android:layout_height="wrap_content"
               android:layout_marginTop="2dp"
               android:ellipsize="end"
               android:maxLines="1"
-              android:text="查看并远程退出"
+              android:text="本机设备"
               android:textAppearance="@style/TextAppearance.Material3.BodySmall"
               android:textColor="?attr/colorOnSurfaceVariant" />
 
           </LinearLayout>
+
+          <ImageButton
+            android:id="@+id/btn_edit_device_name"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="修改登录设备名称"
+            android:padding="10dp"
+            android:src="@drawable/ic_edit_device_24"
+            app:tint="?attr/colorOnSurfaceVariant" />
 
           <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_devices"

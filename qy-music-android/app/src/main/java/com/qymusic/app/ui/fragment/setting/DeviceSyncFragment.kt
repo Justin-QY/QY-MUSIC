@@ -21,6 +21,8 @@ import com.qymusic.app.base.BaseMusicAppbarFragment
 import com.qymusic.app.config.SPConfig
 import com.qymusic.app.databinding.DialogDeleteAccountBinding
 import com.qymusic.app.databinding.FragmentDeviceSyncBinding
+import com.qymusic.app.sync.SyncRepository
+import com.qymusic.app.sync.normalizeDeviceName
 import com.qymusic.app.ui.dialog.AccountSheet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -102,6 +104,7 @@ class DeviceSyncFragment : BaseMusicAppbarFragment<FragmentDeviceSyncBinding>(R.
       "云端数据读取完成"
     } } }
     binding.btnDevices.setOnClickListener { showDevices() }
+    binding.btnEditDeviceName.setOnClickListener { editDeviceName() }
     render()
   }
   override fun initData() = Unit
@@ -117,6 +120,7 @@ class DeviceSyncFragment : BaseMusicAppbarFragment<FragmentDeviceSyncBinding>(R.
       else MaterialColors.getColor(binding.btnAccountAction, androidx.appcompat.R.attr.colorPrimary)
     )
     binding.tvCloudState.text = if (loggedIn) "脚本与平台登录" else "登录 QY 账号后可用"
+    binding.tvDeviceSummary.text = "本机：${SyncRepository.deviceName(requireContext())}"
     binding.groupDeviceManagement.isVisible = loggedIn
     binding.groupDeleteAccount.isVisible = loggedIn
     binding.btnExport.isEnabled = !busy
@@ -371,6 +375,43 @@ class DeviceSyncFragment : BaseMusicAppbarFragment<FragmentDeviceSyncBinding>(R.
     }
     ""
   } } }
+
+  private fun editDeviceName() = requireLogin {
+    val input = EditText(requireContext()).apply {
+      inputType = InputType.TYPE_CLASS_TEXT
+      setSingleLine()
+      hint = "设备名称"
+      filters = arrayOf(android.text.InputFilter.LengthFilter(40))
+      setText(SyncRepository.deviceName(requireContext()))
+      setSelection(text.length)
+      setPadding(24.dp, 8.dp, 24.dp, 0)
+    }
+    val dialog = MaterialAlertDialogBuilder(requireContext())
+      .setTitle("设备名称")
+      .setView(input)
+      .setNegativeButton("取消", null)
+      .setPositiveButton("保存", null)
+      .create()
+    dialog.setOnShowListener {
+      dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+        val name = normalizeDeviceName(input.text?.toString().orEmpty())
+        if (name == null) {
+          input.error = "请输入 1–40 个字符"
+          return@setOnClickListener
+        }
+        dialog.dismiss()
+        runTask {
+          SPConfig.saveSyncDeviceName(name)
+          SyncRepository.reconnect(requireContext())
+          render()
+          "设备名称已更新"
+        }
+      }
+    }
+    dialog.show()
+    input.requestFocus()
+  }
+
   private fun java.io.InputStream.readBytesLimited(limit: Int): ByteArray {
     val out=java.io.ByteArrayOutputStream(); val buffer=ByteArray(8192)
     while(true) { val size=read(buffer); if(size<0)break; require(out.size()+size<=limit) { "备份文件过大" }; out.write(buffer,0,size) }

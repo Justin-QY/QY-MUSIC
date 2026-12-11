@@ -156,7 +156,7 @@ class QYMusicApplication : Application() {
             // 平台信息
             request.addHeader("Platform", "android")
             request.addHeader("X-Device-Id", com.qymusic.app.sync.SyncRepository.deviceId)
-            request.addHeader("X-Device-Name", "Android " + android.os.Build.MODEL.replace(Regex("[^\\x20-\\x7E]"), ""))
+            request.addHeader("X-Device-Name", com.qymusic.app.sync.SyncRepository.deviceName(this@QYMusicApplication))
             request.addHeader("X-Device-Platform", "android")
 
             // 安全请求头

@@ -506,6 +506,8 @@ struct App {
     theme_dirty: bool,
     sync: SyncClient,
     device_sync_open: bool,
+    device_name_editing: bool,
+    device_name_input: String,
     /// 底栏「出声设备」小窗
     device_picker_open: bool,
     sync_gen: Arc<AtomicU64>,
@@ -668,6 +670,8 @@ impl App {
             theme_dirty: true,
             sync: SyncClient::default(),
             device_sync_open: false,
+            device_name_editing: false,
+            device_name_input: String::new(),
             device_picker_open: false,
             sync_gen: Arc::new(AtomicU64::new(0)),
             sync_socket_up: Arc::new(AtomicBool::new(false)),
@@ -785,6 +789,27 @@ impl App {
         }
         self.api
             .set_device_info(&self.store.device_id, &self.store.device_name);
+    }
+
+    fn save_device_name(&mut self) {
+        let Some(name) = normalize_device_name(&self.device_name_input) else {
+            self.account_error = Some("设备名称需为 1–40 个字符".to_string());
+            return;
+        };
+        self.store.device_name = name.clone();
+        self.device_name_input = name;
+        self.device_name_editing = false;
+        self.account_error = None;
+        self.api
+            .set_device_info(&self.store.device_id, &self.store.device_name);
+        // 重新接入时服务端会同时刷新登录会话和同步设备名称。
+        self.store.sync_session_id.clear();
+        self.store.sync_token.clear();
+        self.sync = SyncClient::default();
+        self.save_store();
+        self.start_sync_poll();
+        self.start_account_attach();
+        self.toast("设备名称已更新".to_string());
     }
 
     fn sync_joined(&self) -> bool {
@@ -5547,6 +5572,9 @@ impl App {
         let mut do_reset = false;
         let mut do_send_code = false;
         let mut do_logout = false;
+        let mut do_edit_device_name = false;
+        let mut do_save_device_name = false;
+        let mut do_cancel_device_name = false;
         let mut select: Option<String> = None;
         let mut command: Option<&'static str> = None;
         let cooldown_left = self
@@ -5778,6 +5806,27 @@ impl App {
                 }
 
                 ui.label(format!("账号：{}", self.store.account_email));
+                ui.add_space(3.0);
+                if self.device_name_editing {
+                    account_text_field(ui, &mut self.device_name_input, "设备名称", Icon::Device);
+                    ui.horizontal(|ui| {
+                        if ui.button("保存").clicked() {
+                            do_save_device_name = true;
+                        }
+                        if ui.button("取消").clicked() {
+                            do_cancel_device_name = true;
+                        }
+                    });
+                } else {
+                    ui.horizontal(|ui| {
+                        ui.label(format!("当前设备：{}", self.store.device_name.trim()));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if theme::icon_button(ui, Icon::Edit, 28.0, false).clicked() {
+                                do_edit_device_name = true;
+                            }
+                        });
+                    });
+                }
                 ui.add_space(4.0);
 
                 let Some(snapshot) = snapshot else {
@@ -5884,6 +5933,18 @@ impl App {
         }
         if do_send_code {
             self.account_send_code();
+        }
+        if do_edit_device_name {
+            self.device_name_input = self.store.device_name.clone();
+            self.device_name_editing = true;
+            self.account_error = None;
+        }
+        if do_cancel_device_name {
+            self.device_name_editing = false;
+            self.account_error = None;
+        }
+        if do_save_device_name {
+            self.save_device_name();
         }
         if do_logout {
             self.account_logout();
@@ -6215,6 +6276,15 @@ impl App {
 }
 
 // ---------------------------------------------------------------------- 辅助函数
+
+fn normalize_device_name(value: &str) -> Option<String> {
+    let cleaned = value
+        .chars()
+        .filter(|ch| !ch.is_control())
+        .collect::<String>();
+    let normalized = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!normalized.is_empty() && normalized.chars().count() <= 40).then_some(normalized)
+}
 
 fn account_field_label(ui: &mut egui::Ui, text: &str, p: &Palette) {
     ui.label(RichText::new(text).size(11.5).strong().color(p.text));
@@ -7164,6 +7234,21 @@ fn window_icon() -> std::sync::Arc<egui::IconData> {
         width,
         height,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalize_device_name;
+
+    #[test]
+    fn normalizes_device_names() {
+        assert_eq!(
+            normalize_device_name("  客厅 \n 电脑  ").as_deref(),
+            Some("客厅 电脑")
+        );
+        assert_eq!(normalize_device_name(" \n\t "), None);
+        assert_eq!(normalize_device_name(&"我".repeat(41)), None);
+    }
 }
 
 fn main() -> eframe::Result<()> {
