@@ -67,6 +67,14 @@ object SodaApi {
     val message: String = "",
   )
 
+  data class SmsCodeResult(
+    val message: String = "",
+  )
+
+  data class SmsLoginResult(
+    val cookie: String,
+  )
+
   private data class LoginSession(
     val token: String,
     val image: String,
@@ -74,8 +82,17 @@ object SodaApi {
     val expiresAt: Long,
   )
 
+  private data class SmsLoginSession(
+    val mobile: String,
+    val cookies: String,
+    val sentAt: Long,
+  )
+
   @Volatile
   private var loginSession: LoginSession? = null
+
+  @Volatile
+  private var smsLoginSession: SmsLoginSession? = null
 
   suspend fun resolvePlayInfo(music: MusicModel, bridge: String): PlayInfo =
     withContext(Dispatchers.IO) {
@@ -171,6 +188,86 @@ object SodaApi {
       return@withContext LoginPoll("scanned", message = "已扫码，请在手机上确认")
     }
     LoginPoll("waiting")
+  }
+
+  fun isChineseMobile(value: String): Boolean =
+    normalizeMobile(value).matches(Regex("""^1\d{10}$"""))
+
+  /**
+   * 汽水官方短信登录：先调用官方 send_code 接口，再在同一个 Cookie 会话里提交验证码。
+   * 这里不读写用户 Cookie；验证状态只保存在进程内，10 分钟后自动失效。
+   */
+  suspend fun sendSmsLoginCode(mobile: String): SmsCodeResult =
+    withContext(Dispatchers.IO) {
+      val normalized = requireChineseMobile(mobile)
+      val previous = smsLoginSession?.takeIf {
+        it.mobile == normalized &&
+          System.currentTimeMillis() - it.sentAt < SMS_SESSION_TTL_MS
+      }
+      val response = executeJsonRequest(
+        url = "https://api.qishui.com/passport/web/send_code/?$smsPassportQuery",
+        userAgent = PASSPORT_UA,
+        method = "POST",
+        body = formQuery(
+          "mobile" to "+86 $normalized",
+          "type" to "24",
+        ),
+        contentType = "application/x-www-form-urlencoded",
+        cookie = previous?.cookies.orEmpty(),
+      )
+      val data = response.json.optJSONObject("data") ?: JSONObject()
+      val message = firstString(data, "description")
+        .ifBlank { firstString(response.json, "message") }
+      if (!isPassportSuccess(response.json, data)) {
+        throw IOException(message.ifBlank { "验证码发送失败" })
+      }
+      val cookies = mergeCookies(previous?.cookies.orEmpty(), response.setCookies)
+      smsLoginSession = SmsLoginSession(
+        mobile = normalized,
+        cookies = cookies,
+        sentAt = System.currentTimeMillis(),
+      )
+      SmsCodeResult(message = message.takeUnless { it.equals("success", true) }.orEmpty())
+    }
+
+  suspend fun loginWithSms(mobile: String, code: String): SmsLoginResult =
+    withContext(Dispatchers.IO) {
+      val normalized = requireChineseMobile(mobile)
+      val session = smsLoginSession?.takeIf {
+        it.mobile == normalized &&
+          System.currentTimeMillis() - it.sentAt < SMS_SESSION_TTL_MS
+      } ?: throw IOException("验证码会话已失效，请重新获取")
+      val response = executeJsonRequest(
+        url = "https://api.qishui.com/passport/web/sms_login/?$smsPassportQuery",
+        userAgent = PASSPORT_UA,
+        method = "POST",
+        body = formQuery(
+          "mobile" to "+86 $normalized",
+          "code" to code.trim(),
+        ),
+        contentType = "application/x-www-form-urlencoded",
+        cookie = session.cookies,
+      )
+      val cookies = mergeCookies(session.cookies, response.setCookies)
+      if (hasLoginCookie(cookies)) {
+        smsLoginSession = null
+        return@withContext SmsLoginResult(cookies)
+      }
+      val data = response.json.optJSONObject("data") ?: JSONObject()
+      val errorCode = data.optInt("error_code", 0)
+      val message = firstString(data, "description")
+        .ifBlank { firstString(response.json, "message") }
+      throw IOException(
+        when {
+          errorCode == 2046 -> "汽水触发安全验证，请改用扫码或 Cookie 登录"
+          message.isBlank() || message.equals("error", true) -> "验证码错误或已失效"
+          else -> message
+        }
+      )
+    }
+
+  fun clearSmsLoginSession() {
+    smsLoginSession = null
   }
 
   suspend fun fetchAccount(cookie: String): PlatformAccount = withContext(Dispatchers.IO) {
@@ -739,6 +836,28 @@ object SodaApi {
       )
     }
 
+  private val smsPassportQuery: String
+    get() {
+      val now = System.currentTimeMillis().toString()
+      val next = (System.currentTimeMillis() + 1L).toString()
+      return formQuery(
+        "passport_jssdk_version" to "3.0.29",
+        "passport_jssdk_type" to "normal",
+        "account_sdk_source" to "web",
+        "is_from_ttaccountsdk" to "1",
+        "aid" to APP_ID,
+        "language" to "zh",
+        "is_new_login" to "1",
+        "is_from_iesaccountsaas" to "1",
+        "device_id" to now,
+        "install_id" to next,
+        "did" to now,
+        "iid" to next,
+        "device_platform" to "PC",
+        "version_code" to "2.1.0",
+      )
+    }
+
   private fun pcQuery(vararg extra: Pair<String, String>): String {
     val now = System.currentTimeMillis()
     val values = linkedMapOf(
@@ -766,6 +885,26 @@ object SodaApi {
   private fun formQuery(vararg values: Pair<String, String>): String =
     values.joinToString("&") { (key, value) -> "${encode(key)}=${encode(value)}" }
 
+  private fun requireChineseMobile(value: String): String {
+    val mobile = normalizeMobile(value)
+    if (!mobile.matches(Regex("""^1\d{10}$"""))) {
+      throw IOException("请输入正确的手机号")
+    }
+    return mobile
+  }
+
+  private fun normalizeMobile(value: String): String =
+    value.filter(Char::isDigit).takeLast(11)
+
+  private fun isPassportSuccess(body: JSONObject, data: JSONObject): Boolean {
+    val errorCode = data.optInt("error_code", 0)
+    val description = firstString(data, "description")
+    val message = firstString(body, "message").lowercase()
+    return errorCode == 0 &&
+      description.isBlank() &&
+      (message.isBlank() || message == "success" || message == "ok")
+  }
+
   private fun encode(value: String): String =
     java.net.URLEncoder.encode(value, Charsets.UTF_8.name())
 
@@ -791,4 +930,6 @@ object SodaApi {
     }
     return lines.joinToString("\n")
   }
+
+  private const val SMS_SESSION_TTL_MS = 10 * 60_000L
 }

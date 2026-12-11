@@ -68,7 +68,7 @@ use store::{audio_cache_dir, audio_cache_marker, trim_audio_cache, PlatformAccou
 use theme::{Icon, Palette, ACCENT};
 
 const DESKTOP_VERSION: &str = env!("CARGO_PKG_VERSION");
-const DESKTOP_BUILD_CODE: u64 = 104;
+const DESKTOP_BUILD_CODE: u64 = 105;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PageKind {
@@ -143,6 +143,9 @@ enum Msg {
     CloudDailyLists(Vec<PlayList>),
     CloudLoaded,
     CloudLoginFailed(String),
+    SodaSmsCodeSent,
+    SodaSmsLogin(String),
+    SodaSmsFailed(String),
     QrImage {
         generation: u64,
         image: egui::ColorImage,
@@ -226,6 +229,7 @@ struct RankDetail {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum LoginMethod {
     Qr,
+    Phone,
     Web,
     Cookie,
 }
@@ -234,6 +238,7 @@ impl LoginMethod {
     fn key(self) -> &'static str {
         match self {
             LoginMethod::Qr => "qr",
+            LoginMethod::Phone => "phone",
             LoginMethod::Web => "web",
             LoginMethod::Cookie => "cookie",
         }
@@ -262,6 +267,11 @@ struct CloudState {
     qr_texture: Option<TextureHandle>,
     qr_status: String,
     qr_busy: bool,
+    phone_input: String,
+    sms_code_input: String,
+    sms_sending: bool,
+    sms_cooldown_until: Option<Instant>,
+    sms_status: String,
 }
 
 impl CloudState {
@@ -292,6 +302,11 @@ impl CloudState {
             qr_texture: None,
             qr_status: String::new(),
             qr_busy: false,
+            phone_input: String::new(),
+            sms_code_input: String::new(),
+            sms_sending: false,
+            sms_cooldown_until: None,
+            sms_status: String::new(),
         }
     }
 }
@@ -1708,7 +1723,15 @@ impl App {
     }
 
     fn select_cloud_platform(&mut self, platform: &str) {
+        if self.cloud.platform != platform {
+            soda::Soda::clear_sms_login_session();
+        }
         self.cloud.platform = platform.to_string();
+        if platform != "qs" && self.cloud.login_method == LoginMethod::Phone {
+            self.set_login_method(LoginMethod::Qr);
+        }
+        self.cloud.sms_status.clear();
+        self.cloud.sms_sending = false;
         let acc = self.store.platform(platform).clone();
         self.cloud.cookie_input = acc.cookie.clone();
         self.cloud.account = if acc.logged_in() {
@@ -1822,6 +1845,11 @@ impl App {
                 self.close_web_login();
                 self.start_qr_login();
             }
+            LoginMethod::Phone => {
+                self.close_web_login();
+                self.reset_qr();
+                self.cloud.sms_status.clear();
+            }
             LoginMethod::Web => {
                 self.reset_qr();
             }
@@ -1830,6 +1858,55 @@ impl App {
                 self.reset_qr();
             }
         }
+    }
+
+    fn send_soda_sms(&mut self) {
+        let Some(mobile) = normalized_chinese_mobile(&self.cloud.phone_input) else {
+            self.cloud.sms_status = "请输入正确的手机号".to_string();
+            return;
+        };
+        if self.cloud.sms_sending
+            || self
+                .cloud
+                .sms_cooldown_until
+                .is_some_and(|until| until > Instant::now())
+        {
+            return;
+        }
+        self.cloud.sms_sending = true;
+        self.cloud.sms_status.clear();
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        self.rt.spawn(async move {
+            let message = match api.soda_send_code(&mobile).await {
+                Ok(_) => Msg::SodaSmsCodeSent,
+                Err(error) => Msg::SodaSmsFailed(error),
+            };
+            let _ = tx.send(message);
+        });
+    }
+
+    fn login_soda_sms(&mut self) {
+        let Some(mobile) = normalized_chinese_mobile(&self.cloud.phone_input) else {
+            self.cloud.sms_status = "请输入正确的手机号".to_string();
+            return;
+        };
+        let code = self.cloud.sms_code_input.trim().to_string();
+        if code.len() != 4 || !code.chars().all(|ch| ch.is_ascii_digit()) {
+            self.cloud.sms_status = "请输入 4 位验证码".to_string();
+            return;
+        }
+        self.cloud.sms_sending = true;
+        self.cloud.sms_status.clear();
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        self.rt.spawn(async move {
+            let message = match api.soda_sms_login(&mobile, &code).await {
+                Ok(cookie) => Msg::SodaSmsLogin(cookie),
+                Err(error) => Msg::SodaSmsFailed(error),
+            };
+            let _ = tx.send(message);
+        });
     }
 
     // ------------------------------------------------------------------ 扫码登录
@@ -2182,6 +2259,9 @@ impl App {
         self.cloud.loading = false;
         self.close_web_login();
         self.reset_qr();
+        soda::Soda::clear_sms_login_session();
+        self.cloud.sms_sending = false;
+        self.cloud.sms_status.clear();
         self.cloud.login_method = LoginMethod::Qr;
         self.toast("已退出云端账号");
         if self.page == PageKind::Cloud {
@@ -2710,7 +2790,10 @@ impl App {
                 self.cloud.loaded = false;
                 self.cloud.loading = false;
                 self.cloud.qr_busy = false;
+                self.cloud.sms_sending = false;
                 self.cloud.qr_status = "登录成功".to_string();
+                self.cloud.sms_status.clear();
+                self.cloud.sms_code_input.clear();
                 if self.web_login_pending.as_deref() == Some(platform.as_str()) {
                     if let Some(session) = self.web_login.take() {
                         let _ = session.close_tx.send(());
@@ -2731,6 +2814,26 @@ impl App {
             Msg::CloudLoginFailed(text) => {
                 self.cloud.loading = false;
                 self.cloud.qr_busy = false;
+                self.cloud.sms_sending = false;
+                if self.cloud.platform == "qs" && self.cloud.login_method == LoginMethod::Phone {
+                    self.cloud.sms_status = text.clone();
+                }
+                self.toast(text);
+            }
+            Msg::SodaSmsCodeSent => {
+                self.cloud.sms_sending = false;
+                self.cloud.sms_cooldown_until = Some(Instant::now() + Duration::from_secs(60));
+                self.cloud.sms_status = "验证码已发送".to_string();
+                self.toast("验证码已发送");
+            }
+            Msg::SodaSmsLogin(cookie) => {
+                self.cloud.sms_sending = false;
+                self.login_with_cookie("qs", cookie);
+            }
+            Msg::SodaSmsFailed(text) => {
+                self.cloud.sms_sending = false;
+                self.cloud.loading = false;
+                self.cloud.sms_status = text.clone();
                 self.toast(text);
             }
             Msg::QrImage { generation, image } => {
@@ -3777,12 +3880,14 @@ impl App {
                         .color(p.weak),
                 );
                 ui.add_space(12.0);
-                if theme::segmented(
-                    ui,
-                    &mut method,
-                    &[("qr", "扫码"), ("web", "网页登录"), ("cookie", "Cookie")],
-                ) {
+                let methods: &[(&str, &str)] = if self.cloud.platform == "qs" {
+                    &[("qr", "扫码"), ("phone", "手机号"), ("cookie", "Cookie")]
+                } else {
+                    &[("qr", "扫码"), ("web", "网页登录"), ("cookie", "Cookie")]
+                };
+                if theme::segmented(ui, &mut method, methods) {
                     new_method = Some(match method.as_str() {
+                        "phone" => LoginMethod::Phone,
                         "web" => LoginMethod::Web,
                         "cookie" => LoginMethod::Cookie,
                         _ => LoginMethod::Qr,
@@ -3791,6 +3896,87 @@ impl App {
                 ui.add_space(16.0);
 
                 match method.as_str() {
+                    "phone" => {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("+86").size(14.0).color(p.text));
+                            Frame::new()
+                                .fill(p.input)
+                                .corner_radius(10)
+                                .stroke(Stroke::new(1.0_f32, p.stroke))
+                                .inner_margin(egui::Margin::same(8))
+                                .show(ui, |ui| {
+                                    ui.add(
+                                        egui::TextEdit::singleline(&mut self.cloud.phone_input)
+                                            .frame(false)
+                                            .char_limit(11)
+                                            .hint_text("手机号")
+                                            .desired_width(180.0),
+                                    );
+                                });
+                        });
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            Frame::new()
+                                .fill(p.input)
+                                .corner_radius(10)
+                                .stroke(Stroke::new(1.0_f32, p.stroke))
+                                .inner_margin(egui::Margin::same(8))
+                                .show(ui, |ui| {
+                                    ui.add(
+                                        egui::TextEdit::singleline(&mut self.cloud.sms_code_input)
+                                            .frame(false)
+                                            .char_limit(4)
+                                            .hint_text("验证码")
+                                            .desired_width(120.0),
+                                    );
+                                });
+                            let remaining = self
+                                .cloud
+                                .sms_cooldown_until
+                                .and_then(|until| {
+                                    until.checked_duration_since(Instant::now()).map(|left| {
+                                        left.as_secs() + u64::from(left.subsec_nanos() > 0)
+                                    })
+                                })
+                                .unwrap_or(0);
+                            let send_text = if remaining > 0 {
+                                format!("重新获取 {remaining}s")
+                            } else {
+                                "获取验证码".to_string()
+                            };
+                            let can_send = !self.cloud.sms_sending && remaining == 0;
+                            if ui
+                                .add_enabled(
+                                    can_send,
+                                    egui::Button::new(RichText::new(send_text).size(12.5)),
+                                )
+                                .clicked()
+                            {
+                                self.send_soda_sms();
+                            }
+                            if self.cloud.sms_sending {
+                                ui.spinner();
+                            }
+                        });
+                        if !self.cloud.sms_status.is_empty() {
+                            ui.add_space(8.0);
+                            ui.label(
+                                RichText::new(&self.cloud.sms_status)
+                                    .size(12.0)
+                                    .color(p.weak),
+                            );
+                        }
+                        ui.add_space(10.0);
+                        if ui
+                            .add_enabled(
+                                !self.cloud.sms_sending,
+                                egui::Button::new(RichText::new("登录").size(13.0)),
+                            )
+                            .clicked()
+                        {
+                            self.login_soda_sms();
+                        }
+                    }
                     "web" => {
                         ui.vertical_centered(|ui| {
                             let open = self
@@ -6454,6 +6640,16 @@ fn quality_label(quality: &str) -> &'static str {
         "320kmp3" | "192kmp3" => "高品质 320k MP3",
         _ => "高品质 320k MP3",
     }
+}
+
+fn normalized_chinese_mobile(input: &str) -> Option<String> {
+    let digits: String = input.chars().filter(|ch| ch.is_ascii_digit()).collect();
+    let mobile = if digits.len() > 11 {
+        &digits[digits.len() - 11..]
+    } else {
+        digits.as_str()
+    };
+    (mobile.len() == 11 && mobile.starts_with('1')).then(|| mobile.to_string())
 }
 
 fn ellipsize(text: &str, max_chars: usize) -> String {

@@ -13,61 +13,148 @@
         android:paddingEnd="16dp"
         android:paddingBottom="28dp">
 
-        <!-- 平台切换：白底胶囊容器，选中项为蓝紫渐变胶囊 -->
+        <!-- 平台切换：官方应用图标 + 平台名，选中项使用轻量玻璃底板 -->
         <LinearLayout
             android:id="@+id/toggle_platform"
             android:layout_width="match_parent"
-            android:layout_height="56dp"
-            android:background="@drawable/bg_segment_container"
+            android:layout_height="84dp"
+            android:background="@android:color/transparent"
             android:orientation="horizontal"
             android:padding="6dp">
 
-            <TextView
-                android:id="@+id/chip_netease"
+            <LinearLayout
+                android:id="@+id/item_platform_netease"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_weight="1"
+                android:background="@drawable/bg_glass_menu_selected"
+                android:clickable="true"
+                android:contentDescription="网易云音乐"
+                android:focusable="true"
                 android:gravity="center"
-                android:text="网易云"
-                android:textAppearance="@style/TextAppearance.Material3.LabelLarge"
-                android:textColor="?attr/colorOnSurface"
-                android:textSize="13sp" />
+                android:layout_weight="1"
+                android:orientation="vertical">
 
-            <TextView
-                android:id="@+id/chip_qq"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:background="@android:color/transparent"
-                android:gravity="center"
-                android:text="QQ音乐"
-                android:textAppearance="@style/TextAppearance.Material3.LabelLarge"
-                android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="13sp" />
+                <ImageView
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:layout_gravity="center_horizontal"
+                    android:contentDescription="网易云音乐"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/platform_netease" />
 
-            <TextView
-                android:id="@+id/chip_kuwo"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:background="@android:color/transparent"
-                android:gravity="center"
-                android:text="酷狗"
-                android:textAppearance="@style/TextAppearance.Material3.LabelLarge"
-                android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="13sp" />
+                <TextView
+                    android:id="@+id/label_platform_netease"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="网易云"
+                    android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
+                    android:textColor="?attr/colorOnSurface"
+                    android:textStyle="bold" />
 
-            <TextView
-                android:id="@+id/chip_soda"
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/item_platform_qq"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:background="@android:color/transparent"
+                android:clickable="true"
+                android:contentDescription="QQ音乐"
+                android:focusable="true"
                 android:gravity="center"
-                android:text="汽水"
-                android:textAppearance="@style/TextAppearance.Material3.LabelLarge"
-                android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="13sp" />
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <ImageView
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:layout_gravity="center_horizontal"
+                    android:contentDescription="QQ音乐"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/platform_qq" />
+
+                <TextView
+                    android:id="@+id/label_platform_qq"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="QQ音乐"
+                    android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/item_platform_kugou"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:clickable="true"
+                android:contentDescription="酷狗概念版"
+                android:focusable="true"
+                android:gravity="center"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <ImageView
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:layout_gravity="center_horizontal"
+                    android:contentDescription="酷狗概念版"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/platform_kugou" />
+
+                <TextView
+                    android:id="@+id/label_platform_kugou"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="酷狗"
+                    android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/item_platform_soda"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:clickable="true"
+                android:contentDescription="汽水音乐"
+                android:focusable="true"
+                android:gravity="center"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <ImageView
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:layout_gravity="center_horizontal"
+                    android:contentDescription="汽水音乐"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/platform_soda" />
+
+                <TextView
+                    android:id="@+id/label_platform_soda"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:gravity="center"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="汽水"
+                    android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+
+            </LinearLayout>
 
         </LinearLayout>
 
@@ -143,60 +230,110 @@
                 android:paddingEnd="20dp"
                 android:paddingBottom="22dp">
 
-                <TextView
-                    android:id="@+id/tv_login_card_title"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="登录网易云账号"
-                    android:textAppearance="@style/TextAppearance.Material3.TitleLarge"
-                    android:textSize="21sp"
-                    android:textStyle="bold" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
-            <LinearLayout
+                    <ImageView
+                        android:id="@+id/img_login_platform"
+                        android:layout_width="60dp"
+                        android:layout_height="60dp"
+                        android:layout_gravity="center_vertical"
+                        android:contentDescription="网易云音乐"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/platform_netease" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="14dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/tv_login_card_title"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:maxLines="1"
+                            android:text="网易云音乐"
+                            android:textAppearance="@style/TextAppearance.Material3.TitleLarge"
+                            android:textSize="20sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tv_login_state"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="未登录"
+                            android:textAppearance="@style/TextAppearance.Material3.BodySmall"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
+
+                    </LinearLayout>
+
+                </LinearLayout>
+
+                <LinearLayout
                     android:id="@+id/row_login_features"
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
+                    android:layout_marginTop="14dp"
                     android:orientation="horizontal">
 
                     <TextView
                         android:id="@+id/tag_playlists"
-                        android:layout_width="wrap_content"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:background="@drawable/bg_badge"
-                        android:paddingStart="12dp"
-                        android:paddingTop="6dp"
-                        android:paddingEnd="12dp"
-                        android:paddingBottom="6dp"
-                        android:text="收藏歌单"
+                        android:layout_weight="1"
+                        android:gravity="center"
+                        android:paddingTop="7dp"
+                        android:paddingBottom="7dp"
+                        android:text="歌单"
                         android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
                         android:textColor="?attr/colorOnSecondaryContainer" />
 
                     <TextView
                         android:id="@+id/tag_liked"
-                        android:layout_width="wrap_content"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
+                        android:layout_marginStart="6dp"
                         android:background="@drawable/bg_badge"
-                        android:paddingStart="12dp"
-                        android:paddingTop="6dp"
-                        android:paddingEnd="12dp"
-                        android:paddingBottom="6dp"
-                        android:text="我喜欢的音乐"
+                        android:layout_weight="1"
+                        android:gravity="center"
+                        android:paddingTop="7dp"
+                        android:paddingBottom="7dp"
+                        android:text="喜欢"
                         android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
                         android:textColor="?attr/colorOnSecondaryContainer" />
 
                     <TextView
                         android:id="@+id/tag_artists"
-                        android:layout_width="wrap_content"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
+                        android:layout_marginStart="6dp"
                         android:background="@drawable/bg_badge"
-                        android:paddingStart="12dp"
-                        android:paddingTop="6dp"
-                        android:paddingEnd="12dp"
-                        android:paddingBottom="6dp"
-                        android:text="收藏歌手"
+                        android:layout_weight="1"
+                        android:gravity="center"
+                        android:paddingTop="7dp"
+                        android:paddingBottom="7dp"
+                        android:text="歌手"
+                        android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
+                        android:textColor="?attr/colorOnSecondaryContainer" />
+
+                    <TextView
+                        android:id="@+id/tag_albums"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:background="@drawable/bg_badge"
+                        android:layout_weight="1"
+                        android:gravity="center"
+                        android:paddingTop="7dp"
+                        android:paddingBottom="7dp"
+                        android:text="专辑"
                         android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
                         android:textColor="?attr/colorOnSecondaryContainer" />
 
@@ -204,15 +341,20 @@
 
                 <TextView
                     android:id="@+id/btn_login"
-                    android:layout_width="match_parent"
-                    android:layout_height="52dp"
-                    android:layout_marginTop="20dp"
-                    android:clickable="true"                    android:drawableEnd="@drawable/ic_chevron_right_white"
+                    android:layout_width="wrap_content"
+                    android:layout_height="46dp"
+                    android:layout_gravity="center_horizontal"
+                    android:layout_marginTop="16dp"
+                    android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
-                    android:text="登录网易云"
-                    android:textColor="#FFFFFFFF"
-                    android:textSize="16sp"
+                    android:letterSpacing="0.03"
+                    android:minWidth="200dp"
+                    android:paddingStart="28dp"
+                    android:paddingEnd="28dp"
+                    android:text="登录网易云音乐"
+                    android:textColor="?attr/colorOnSurface"
+                    android:textSize="14sp"
                     android:textStyle="bold" />
 
             </LinearLayout>

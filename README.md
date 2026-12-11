@@ -7,7 +7,7 @@
 - Android：Kotlin，minSdk 24 / targetSdk 36
 - Windows 桌面：Rust + egui（eframe 0.31）
 - 服务端：Java 17 + Spring Boot 3.5 + MyBatis-Plus + MySQL 8 + Redis 7
-- 当前版本：Android **1.0.58（104）**；桌面 **1.0.58（104）**
+- 当前版本：Android **1.0.59（105）**；桌面 **1.0.59（105）**
 
 ---
 
@@ -171,8 +171,8 @@ app:
 
 | 平台 | 当前版本 |
 |---|---|
-| Android | 1.0.58（104） |
-| Windows 桌面 | 1.0.58（104） |
+| Android | 1.0.59（105） |
+| Windows 桌面 | 1.0.59（105） |
 
 ---
 

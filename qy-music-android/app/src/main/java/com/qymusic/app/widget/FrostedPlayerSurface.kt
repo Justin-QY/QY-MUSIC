@@ -47,20 +47,57 @@ class FrostedPlayerSurface @JvmOverloads constructor(context: Context, attrs: At
   override fun onDraw(canvas: Canvas) {
     super.onDraw(canvas)
     val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+    val mini = rounded
     val radius = if (rounded) 20f * resources.displayMetrics.density else 0f
     rect.set(0f, 0f, width.toFloat(), height.toFloat())
     path.reset(); path.addRoundRect(rect, radius, radius, Path.Direction.CW)
     canvas.save(); canvas.clipPath(path)
-    canvas.drawColor(if (dark) Color.rgb(26, 32, 44) else Color.rgb(237, 243, 252))
-    artwork?.let { paint.alpha = if (rounded) 85 else 60; canvas.drawBitmap(it, null, rect, paint); paint.alpha = 255 }
-    paint.color = if (dark) 0xB01A202C.toInt() else 0xB8F9FBFF.toInt()
+    canvas.drawColor(
+      when {
+        dark && mini -> Color.rgb(28, 35, 58)
+        dark -> Color.rgb(26, 32, 44)
+        mini -> Color.rgb(225, 233, 255)
+        else -> Color.rgb(237, 243, 252)
+      }
+    )
+    artwork?.let {
+      paint.alpha = when {
+        mini -> 34
+        else -> 60
+      }
+      canvas.drawBitmap(it, null, rect, paint)
+      paint.alpha = 255
+    }
+    paint.color = when {
+      dark && mini -> 0xC21E2942.toInt()
+      dark -> 0xB01A202C.toInt()
+      mini -> 0xC8F1F4FF.toInt()
+      else -> 0xB8F9FBFF.toInt()
+    }
     canvas.drawRect(rect, paint)
-    paint.shader = LinearGradient(0f, 0f, width.toFloat(), height.toFloat(),
-      if (dark) 0x20FFFFFF else 0x8CFFFFFF.toInt(), if (dark) 0x02000000 else 0x10D6E4FF, Shader.TileMode.CLAMP)
+    paint.shader = LinearGradient(
+      0f,
+      0f,
+      width.toFloat(),
+      height.toFloat(),
+      when {
+        dark && mini -> 0x34FFFFFF
+        dark -> 0x20FFFFFF
+        mini -> 0xA8FFFFFF.toInt()
+        else -> 0x8CFFFFFF.toInt()
+      },
+      when {
+        dark && mini -> 0x081A2540
+        dark -> 0x02000000
+        mini -> 0x24B8CCFF
+        else -> 0x10D6E4FF
+      },
+      Shader.TileMode.CLAMP
+    )
     canvas.drawRect(rect, paint); paint.shader = null
     if (rounded) {
       paint.style = Paint.Style.STROKE; paint.strokeWidth = resources.displayMetrics.density
-      paint.color = if (dark) 0x40FFFFFF else 0xC0FFFFFF.toInt()
+      paint.color = if (dark) 0x40FFFFFF else 0xD8FFFFFF.toInt()
       rect.inset(paint.strokeWidth / 2, paint.strokeWidth / 2)
       canvas.drawRoundRect(rect, radius, radius, paint); paint.style = Paint.Style.FILL
     }

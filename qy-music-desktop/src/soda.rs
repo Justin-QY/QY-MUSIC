@@ -18,6 +18,7 @@ const PC_BASE: &str = "https://api.qishui.com/luna/pc";
 const APP_ID: &str = "386088";
 
 static LOGIN_SESSION: OnceLock<Mutex<Option<LoginSession>>> = OnceLock::new();
+static SMS_LOGIN_SESSION: OnceLock<Mutex<Option<SmsLoginSession>>> = OnceLock::new();
 
 pub struct Soda {
     http: reqwest::Client,
@@ -29,6 +30,13 @@ struct LoginSession {
     token: String,
     cookies: String,
     expires_at: u128,
+}
+
+#[derive(Debug, Clone)]
+struct SmsLoginSession {
+    mobile: String,
+    cookies: String,
+    sent_at: u128,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -232,6 +240,120 @@ impl Soda {
             message: message.to_string(),
             ..Default::default()
         })
+    }
+
+    /// 汽水官方手机号短信登录。验证码会话只保存在本机内存中。
+    pub async fn send_login_code(&self, mobile: &str) -> Result<String, String> {
+        let mobile = require_chinese_mobile(mobile)?;
+        let previous = sms_login_session()
+            .lock()
+            .map_err(|_| "汽水验证码会话不可用".to_string())?
+            .clone()
+            .filter(|session| {
+                session.mobile == mobile && now_ms().saturating_sub(session.sent_at) < 10 * 60_000
+            });
+        let url = format!("{PASSPORT_BASE}/send_code/?{}", passport_sms_query());
+        let body = form_body(&[("mobile", format!("+86 {mobile}").as_str()), ("type", "24")]);
+        let mut request = self
+            .http
+            .post(url)
+            .header("User-Agent", PASSPORT_UA)
+            .header("Accept", "application/json, text/plain, */*")
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .body(body);
+        if let Some(session) = previous.as_ref() {
+            request = request.header("Cookie", &session.cookies);
+        }
+        let response = request
+            .send()
+            .await
+            .map_err(|e| format!("发送汽水验证码失败：{e}"))?;
+        let status = response.status();
+        let set_cookies = response_cookies(response.headers());
+        let text = response
+            .text()
+            .await
+            .map_err(|e| format!("读取汽水验证码结果失败：{e}"))?;
+        if !status.is_success() {
+            return Err(format!("汽水验证码接口返回 HTTP {status}"));
+        }
+        let body: Value =
+            serde_json::from_str(&text).map_err(|e| format!("汽水验证码数据格式错误：{e}"))?;
+        let data = body.get("data").unwrap_or(&Value::Null);
+        if let Some(error) = passport_error(&body, data) {
+            return Err(error);
+        }
+        let base = previous
+            .as_ref()
+            .map(|session| session.cookies.as_str())
+            .unwrap_or("");
+        let cookies = merge_cookies(base, &set_cookies);
+        *sms_login_session()
+            .lock()
+            .map_err(|_| "汽水验证码会话不可用".to_string())? = Some(SmsLoginSession {
+            mobile,
+            cookies,
+            sent_at: now_ms(),
+        });
+        Ok("验证码已发送".to_string())
+    }
+
+    pub async fn login_with_sms(&self, mobile: &str, code: &str) -> Result<String, String> {
+        let mobile = require_chinese_mobile(mobile)?;
+        let code = code.trim();
+        if code.len() != 4 || !code.chars().all(|ch| ch.is_ascii_digit()) {
+            return Err("请输入 4 位验证码".to_string());
+        }
+        let session = sms_login_session()
+            .lock()
+            .map_err(|_| "汽水验证码会话不可用".to_string())?
+            .clone()
+            .filter(|session| session.mobile == mobile)
+            .filter(|session| now_ms().saturating_sub(session.sent_at) < 10 * 60_000)
+            .ok_or_else(|| "验证码会话已失效，请重新获取".to_string())?;
+        let url = format!("{PASSPORT_BASE}/sms_login/?{}", passport_sms_query());
+        let body = form_body(&[("mobile", format!("+86 {mobile}").as_str()), ("code", code)]);
+        let response = self
+            .http
+            .post(url)
+            .header("User-Agent", PASSPORT_UA)
+            .header("Accept", "application/json, text/plain, */*")
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .header("Cookie", &session.cookies)
+            .body(body)
+            .send()
+            .await
+            .map_err(|e| format!("汽水短信登录失败：{e}"))?;
+        let status = response.status();
+        let set_cookies = response_cookies(response.headers());
+        let text = response
+            .text()
+            .await
+            .map_err(|e| format!("读取汽水短信登录结果失败：{e}"))?;
+        if !status.is_success() {
+            return Err(format!("汽水短信登录接口返回 HTTP {status}"));
+        }
+        let cookies = merge_cookies(&session.cookies, &set_cookies);
+        if has_login_cookie(&cookies) {
+            if let Ok(mut slot) = sms_login_session().lock() {
+                *slot = None;
+            }
+            return Ok(cookies);
+        }
+        let body: Value =
+            serde_json::from_str(&text).map_err(|e| format!("汽水短信登录数据格式错误：{e}"))?;
+        let data = body.get("data").unwrap_or(&Value::Null);
+        let error_code = first_i64(data, &["error_code"]).unwrap_or(0);
+        if error_code == 2046 {
+            return Err("汽水触发安全验证，请改用扫码或 Cookie 登录".to_string());
+        }
+        Err(passport_error(&body, data).unwrap_or_else(|| "验证码错误或已失效".to_string()))
+    }
+
+    pub fn clear_sms_login_session() {
+        if let Ok(mut slot) = sms_login_session().lock() {
+            *slot = None;
+        }
     }
 
     pub async fn account(&self, cookie: &str) -> Result<Account, String> {
@@ -566,6 +688,10 @@ fn login_session() -> &'static Mutex<Option<LoginSession>> {
     LOGIN_SESSION.get_or_init(|| Mutex::new(None))
 }
 
+fn sms_login_session() -> &'static Mutex<Option<SmsLoginSession>> {
+    SMS_LOGIN_SESSION.get_or_init(|| Mutex::new(None))
+}
+
 fn now_ms() -> u128 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -606,6 +732,27 @@ fn passport_query() -> String {
         ("p_ver", "1.0.29"),
         ("request_host", "app://resources"),
         ("p_bd", "1.0.0.41"),
+    ])
+}
+
+fn passport_sms_query() -> String {
+    let now = now_ms().to_string();
+    let next = (now_ms() + 1).to_string();
+    form_body(&[
+        ("passport_jssdk_version", "3.0.29"),
+        ("passport_jssdk_type", "normal"),
+        ("account_sdk_source", "web"),
+        ("is_from_ttaccountsdk", "1"),
+        ("aid", APP_ID),
+        ("language", "zh"),
+        ("is_new_login", "1"),
+        ("is_from_iesaccountsaas", "1"),
+        ("device_id", &now),
+        ("install_id", &next),
+        ("did", &now),
+        ("iid", &next),
+        ("device_platform", "PC"),
+        ("version_code", "2.1.0"),
     ])
 }
 
@@ -679,6 +826,44 @@ fn first_i64(value: &Value, keys: &[&str]) -> Option<i64> {
         Value::String(text) => text.trim().parse::<i64>().ok(),
         _ => None,
     })
+}
+
+fn passport_error(body: &Value, data: &Value) -> Option<String> {
+    let error_code = first_i64(data, &["error_code"]).unwrap_or(0);
+    let description = first_text(data, &["description"]);
+    let message = first_text(body, &["message"]);
+    if error_code == 0
+        && description.is_empty()
+        && (message.is_empty()
+            || message.eq_ignore_ascii_case("success")
+            || message.eq_ignore_ascii_case("ok"))
+    {
+        return None;
+    }
+    Some(if !description.is_empty() {
+        description
+    } else if message.eq_ignore_ascii_case("error") {
+        "登录失败，请稍后重试".to_string()
+    } else if message.is_empty() {
+        "登录失败，请稍后重试".to_string()
+    } else {
+        message
+    })
+}
+
+fn require_chinese_mobile(value: &str) -> Result<String, String> {
+    let digits: String = value.chars().filter(|ch| ch.is_ascii_digit()).collect();
+    let mobile = if digits.len() > 11 {
+        digits[digits.len() - 11..].to_string()
+    } else {
+        digits
+    };
+    if mobile.len() == 11 && mobile.starts_with('1') && mobile.chars().all(|ch| ch.is_ascii_digit())
+    {
+        Ok(mobile)
+    } else {
+        Err("请输入正确的手机号".to_string())
+    }
 }
 
 fn image_url(value: Option<&Value>) -> String {

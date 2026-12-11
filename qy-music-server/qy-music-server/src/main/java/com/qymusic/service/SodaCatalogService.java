@@ -59,7 +59,7 @@ public class SodaCatalogService {
         Request request = new Request.Builder()
                 .url(searchUrl(keyword, offset, pageSize))
                 .header("Accept", "application/json")
-                .header("User-Agent", "QYMusic/1.0.58")
+                .header("User-Agent", "QYMusic/1.0.59")
                 .get()
                 .build();
 

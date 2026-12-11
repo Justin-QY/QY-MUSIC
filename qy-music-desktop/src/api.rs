@@ -15,7 +15,7 @@ pub const DEFAULT_BASE_API: &str = "https://api.qyder.com";
 
 /// 与 Android 客户端一致的接口签名
 const SALT: &str = "QYMusicNativeSalt";
-const CLIENT_VERSION: &str = "104";
+const CLIENT_VERSION: &str = "105";
 
 /// 落雪测试用的样例关键字，三个平台共用。
 const LX_TEST_KEYWORD: &str = "周杰伦";
@@ -650,6 +650,14 @@ impl Api {
                     .await
             }
         }
+    }
+
+    pub async fn soda_send_code(&self, mobile: &str) -> Result<String, String> {
+        Soda::new("")?.send_login_code(mobile).await
+    }
+
+    pub async fn soda_sms_login(&self, mobile: &str, code: &str) -> Result<String, String> {
+        Soda::new("")?.login_with_sms(mobile, code).await
     }
 
     // ------------------------------------------------------------------ 落雪音源脚本

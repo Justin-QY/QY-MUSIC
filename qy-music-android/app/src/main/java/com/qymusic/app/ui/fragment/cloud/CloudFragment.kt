@@ -75,6 +75,7 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
 
     private var loginDialog: android.app.Dialog? = null
     private var qrJob: kotlinx.coroutines.Job? = null
+    private var smsCountdownJob: kotlinx.coroutines.Job? = null
 
     private val loginLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -134,10 +135,12 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
         // 云端页每块列表都很小（5~10 条），直接填充普通容器：
         // 原来 4 个 RecyclerView 嵌在 NestedScrollView 里，每次布局都要重复测量全部子项，
         // 滚动和展开底栏时都会跟着重排。
-        binding.chipNetease.setOnClickListener { selectPlatform(PlatformLoginActivity.PLATFORM_NETEASE) }
-        binding.chipQq.setOnClickListener { selectPlatform(PlatformLoginActivity.PLATFORM_QQ) }
-        binding.chipKuwo.setOnClickListener { selectPlatform(PlatformLoginActivity.PLATFORM_KUGOU) }
-        binding.chipSoda.setOnClickListener { selectPlatform(PlatformLoginActivity.PLATFORM_SODA) }
+        binding.itemPlatformNetease.setOnClickListener {
+            selectPlatform(PlatformLoginActivity.PLATFORM_NETEASE)
+        }
+        binding.itemPlatformQq.setOnClickListener { selectPlatform(PlatformLoginActivity.PLATFORM_QQ) }
+        binding.itemPlatformKugou.setOnClickListener { selectPlatform(PlatformLoginActivity.PLATFORM_KUGOU) }
+        binding.itemPlatformSoda.setOnClickListener { selectPlatform(PlatformLoginActivity.PLATFORM_SODA) }
 
         binding.btnLogin.setOnClickListener { showLoginDialog() }
         binding.btnLogout.setOnClickListener { logout() }
@@ -447,28 +450,54 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
             binding.tvKugouVipState.text = KUGOU_VIP_HINT
         }
 
-        styleChip(binding.chipNetease, PlatformLoginActivity.PLATFORM_NETEASE)
-        styleChip(binding.chipQq, PlatformLoginActivity.PLATFORM_QQ)
-        styleChip(binding.chipKuwo, PlatformLoginActivity.PLATFORM_KUGOU)
-        styleChip(binding.chipSoda, PlatformLoginActivity.PLATFORM_SODA)
-        binding.btnLogin.text = "登录" + platformName()
-        // 按钮底色跟随平台主题色，只留右侧箭头
-        binding.btnLogin.background = pillBackground(brandColor(platform))
-        binding.btnLogin.setCompoundDrawablesRelativeWithIntrinsicBounds(
-            0,
-            0,
-            R.drawable.ic_chevron_right_white,
-            0
+        styleChip(
+            binding.itemPlatformNetease,
+            binding.labelPlatformNetease,
+            PlatformLoginActivity.PLATFORM_NETEASE,
         )
-
-        // 登录卡片标题跟随当前平台，能力用标签展示，不写长段说明
-        binding.tvLoginCardTitle.text = "登录" + platformName() + "账号"
-        binding.tagArtists.isVisible = platform == PlatformLoginActivity.PLATFORM_NETEASE
+        styleChip(
+            binding.itemPlatformQq,
+            binding.labelPlatformQq,
+            PlatformLoginActivity.PLATFORM_QQ,
+        )
+        styleChip(
+            binding.itemPlatformKugou,
+            binding.labelPlatformKugou,
+            PlatformLoginActivity.PLATFORM_KUGOU,
+        )
+        styleChip(
+            binding.itemPlatformSoda,
+            binding.labelPlatformSoda,
+            PlatformLoginActivity.PLATFORM_SODA,
+        )
+        binding.btnLogin.text = "登录" + platformName()
+        val brand = brandColor(platform)
+        binding.btnLogin.background = loginButtonBackground(brand)
+        binding.btnLogin.setTextColor(blendColor(brand, android.graphics.Color.BLACK, 0.18f))
 
         val isNetease = platform == PlatformLoginActivity.PLATFORM_NETEASE
         val isSoda = platform == PlatformLoginActivity.PLATFORM_SODA
-        binding.tagPlaylists.text = if (isSoda) "个人歌单" else "收藏歌单"
+
+        // 平台身份与能力标签按实际接入范围展示，不把暂不可用的数据写成已支持。
+        binding.imgLoginPlatform.setImageResource(platformIcon(platform))
+        binding.imgLoginPlatform.contentDescription = platformFullName()
+        binding.tvLoginCardTitle.text = platformFullName()
+        binding.tvLoginState.text = "未登录"
+        binding.tagPlaylists.text = if (isSoda) "个人歌单" else "歌单"
         binding.tagLiked.isVisible = !isSoda
+        binding.tagArtists.isVisible = isNetease
+        binding.tagAlbums.isVisible = !isSoda
+        val capabilityParams = binding.tagPlaylists.layoutParams as LinearLayout.LayoutParams
+        if (isSoda) {
+            capabilityParams.width = ViewGroup.LayoutParams.WRAP_CONTENT
+            capabilityParams.weight = 0f
+            binding.tagPlaylists.setPaddingRelative(18.dp, 7.dp, 18.dp, 7.dp)
+        } else {
+            capabilityParams.width = 0
+            capabilityParams.weight = 1f
+            binding.tagPlaylists.setPaddingRelative(0, 7.dp, 0, 7.dp)
+        }
+        binding.tagPlaylists.layoutParams = capabilityParams
         binding.rowDaily.isVisible = !isSoda
         binding.llDailyPlaylists.isVisible = !isSoda
         // 收藏歌手只有网易云有，整行（标题 + 查看全部）一起隐藏
@@ -502,10 +531,10 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
     private fun orderChips(platforms: Set<String>) {
         val container = binding.togglePlatform
         val chips = linkedMapOf(
-            SPConfig.CLOUD_NETEASE to binding.chipNetease,
-            SPConfig.CLOUD_QQ to binding.chipQq,
-            SPConfig.CLOUD_KUGOU to binding.chipKuwo,
-            SPConfig.CLOUD_SODA to binding.chipSoda,
+            SPConfig.CLOUD_NETEASE to binding.itemPlatformNetease,
+            SPConfig.CLOUD_QQ to binding.itemPlatformQq,
+            SPConfig.CLOUD_KUGOU to binding.itemPlatformKugou,
+            SPConfig.CLOUD_SODA to binding.itemPlatformSoda,
         )
         val ordered = platforms.mapNotNull { chips[it] }
         val current = (0 until container.childCount).map { container.getChildAt(it) }
@@ -525,11 +554,15 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
         }
     }
 
-    /** 芯片配色：选中为平台主题色胶囊 + 白字，未选中为透明 + 灰色文字 */
-    private fun styleChip(view: android.widget.TextView, source: String) {
+    /** 官方图标始终保留，仅用轻量底板与字重表示当前平台。 */
+    private fun styleChip(
+        view: View,
+        label: android.widget.TextView,
+        source: String,
+    ) {
         val selected = platform == source
         if (selected) {
-            view.background = pillBackground(brandColor(source))
+            view.setBackgroundResource(R.drawable.bg_glass_menu_selected)
         } else {
             view.setBackgroundColor(android.graphics.Color.TRANSPARENT)
         }
@@ -539,11 +572,25 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
             com.google.android.material.R.attr.colorOnSurfaceVariant
         }
         val color = com.google.android.material.color.MaterialColors.getColor(view, attr)
-        view.setTextColor(color)
-        view.setTypeface(
+        label.setTextColor(color)
+        label.setTypeface(
             null,
             if (selected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL
         )
+    }
+
+    private fun platformIcon(source: String): Int = when (source) {
+        PlatformLoginActivity.PLATFORM_QQ -> R.drawable.platform_qq
+        PlatformLoginActivity.PLATFORM_KUGOU -> R.drawable.platform_kugou
+        PlatformLoginActivity.PLATFORM_SODA -> R.drawable.platform_soda
+        else -> R.drawable.platform_netease
+    }
+
+    private fun platformFullName(source: String = platform): String = when (source) {
+        PlatformLoginActivity.PLATFORM_QQ -> "QQ音乐"
+        PlatformLoginActivity.PLATFORM_KUGOU -> "酷狗概念版"
+        PlatformLoginActivity.PLATFORM_SODA -> "汽水音乐"
+        else -> "网易云音乐"
     }
 
     /** 平台主题色：网易云红、QQ 音乐绿、酷狗蓝 */
@@ -554,13 +601,23 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
         else -> 0xFFC20C0C.toInt()
     }
 
-    /** 胶囊背景：纯平台色 + 全圆角 */
-    private fun pillBackground(color: Int): android.graphics.drawable.GradientDrawable =
+    /** 登录按钮：轻品牌色底与细描边，降低大面积高饱和色的视觉重量。 */
+    private fun loginButtonBackground(color: Int): android.graphics.drawable.GradientDrawable =
         android.graphics.drawable.GradientDrawable().apply {
             shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-            cornerRadius = 999f * resources.displayMetrics.density
-            setColor(color)
+            cornerRadius = 15f * resources.displayMetrics.density
+            setColor(blendColor(color, android.graphics.Color.WHITE, 0.89f))
+            setStroke(1.dp, blendColor(color, android.graphics.Color.WHITE, 0.52f))
         }
+
+    private fun blendColor(base: Int, target: Int, ratio: Float): Int {
+        fun channel(shift: Int): Int {
+            val from = (base shr shift) and 0xFF
+            val to = (target shr shift) and 0xFF
+            return (from + (to - from) * ratio).toInt().coerceIn(0, 255)
+        }
+        return android.graphics.Color.rgb(channel(16), channel(8), channel(0))
+    }
 
     private fun loadData(force: Boolean = false) {
         val target = platform
@@ -726,9 +783,7 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
         else -> SPConfig.neteaseAvatar()
     }
 
-    /**
-     * 登录弹窗：扫码 / 网页登录 / Cookie 三种方式。
-     */
+    /** 登录弹窗：扫码、手机号、网页或 Cookie。 */
     private fun showLoginDialog() {
         // 只允许一个登录弹窗，避免连点叠出多个二维码轮询
         if (loginDialog?.isShowing == true) {
@@ -756,8 +811,8 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
 
         view.tvLoginTitle.text = "登录" + platformName(target)
         val isSoda = target == PlatformLoginActivity.PLATFORM_SODA
-        // 汽水没有稳定的网页登录入口；扫码在 App 内完成，短信风控时切到 Cookie 提交验证码。
         view.btnMethodWeb.isVisible = !isSoda
+        view.btnMethodPhone.isVisible = isSoda
 
         view.toggleLoginMethod.addOnButtonCheckedListener { _, checkedId, isChecked ->
             if (!isChecked) {
@@ -765,6 +820,8 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
             }
             view.groupQr.visibility = if (checkedId == R.id.btn_method_qr) View.VISIBLE else View.GONE
             view.groupWeb.visibility = if (checkedId == R.id.btn_method_web) View.VISIBLE else View.GONE
+            view.groupPhone.visibility =
+                if (checkedId == R.id.btn_method_phone) View.VISIBLE else View.GONE
             view.groupCookie.visibility = if (checkedId == R.id.btn_method_cookie) View.VISIBLE else View.GONE
             if (checkedId == R.id.btn_method_qr) {
                 loadQr(view, dialog, target)
@@ -798,12 +855,17 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
                 }
             }
         }
+        view.btnSendSms.setOnClickListener { sendSodaSmsCode(view, dialog) }
+        view.btnSmsLogin.setOnClickListener { loginSodaSms(view, dialog, target) }
         view.btnLoginCancel.setOnClickListener { dialog.dismiss() }
 
         loginDialog = dialog
         dialog.setOnDismissListener {
             qrJob?.cancel()
             qrJob = null
+            smsCountdownJob?.cancel()
+            smsCountdownJob = null
+            SodaApi.clearSmsLoginSession()
             if (loginDialog === dialog) {
                 loginDialog = null
             }
@@ -811,6 +873,87 @@ class CloudFragment : BaseMusicAppbarFragment<FragmentCloudBinding>(R.layout.fra
         dialog.show()
         // 分组默认已选中「扫码」，check() 不会触发监听器，这里显式加载一次。
         loadQr(view, dialog, target)
+    }
+
+    private fun sendSodaSmsCode(
+        view: com.qymusic.app.databinding.DialogLoginBinding,
+        dialog: android.app.Dialog,
+    ) {
+        val phone = view.etPhone.text.toString().filter(Char::isDigit).takeLast(11)
+        if (!SodaApi.isChineseMobile(phone)) {
+            view.tvSmsStatus.text = "请输入正确的手机号"
+            return
+        }
+        view.btnSendSms.isEnabled = false
+        view.btnSendSms.text = "发送中…"
+        view.tvSmsStatus.text = ""
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val result = SodaApi.sendSmsLoginCode(phone)
+                if (!dialog.isShowing) return@launch
+                view.tvSmsStatus.text = result.message.ifBlank { "验证码已发送" }
+                smsCountdownJob?.cancel()
+                smsCountdownJob = viewLifecycleOwner.lifecycleScope.launch {
+                    for (remaining in 60 downTo 1) {
+                        if (!dialog.isShowing) break
+                        view.btnSendSms.text = "重新获取 ${remaining}s"
+                        kotlinx.coroutines.delay(1000)
+                    }
+                    if (dialog.isShowing) {
+                        view.btnSendSms.isEnabled = true
+                        view.btnSendSms.text = "获取验证码"
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!dialog.isShowing) return@launch
+                view.btnSendSms.isEnabled = true
+                view.btnSendSms.text = "获取验证码"
+                view.tvSmsStatus.text = e.message?.takeIf { it.isNotBlank() } ?: "验证码发送失败"
+            }
+        }
+    }
+
+    private fun loginSodaSms(
+        view: com.qymusic.app.databinding.DialogLoginBinding,
+        dialog: android.app.Dialog,
+        target: String,
+    ) {
+        val phone = view.etPhone.text.toString().filter(Char::isDigit).takeLast(11)
+        val code = view.etSmsCode.text.toString().trim()
+        if (!SodaApi.isChineseMobile(phone)) {
+            view.tvSmsStatus.text = "请输入正确的手机号"
+            return
+        }
+        if (!code.matches(Regex("""^\d{4}$"""))) {
+            view.tvSmsStatus.text = "请输入 4 位验证码"
+            return
+        }
+        view.btnSmsLogin.isEnabled = false
+        view.btnSmsLogin.text = "正在登录…"
+        view.tvSmsStatus.text = ""
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val result = SodaApi.loginWithSms(phone, code)
+                saveManualCookie(target, result.cookie) { ok ->
+                    if (ok) {
+                        dialog.dismiss()
+                    } else {
+                        view.btnSmsLogin.isEnabled = true
+                        view.btnSmsLogin.text = "登录"
+                        view.tvSmsStatus.text = "登录信息验证失败"
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!dialog.isShowing) return@launch
+                view.btnSmsLogin.isEnabled = true
+                view.btnSmsLogin.text = "登录"
+                view.tvSmsStatus.text = e.message?.takeIf { it.isNotBlank() } ?: "登录失败"
+            }
+        }
     }
 
     private fun loadQr(

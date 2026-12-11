@@ -584,17 +584,17 @@ mod tests {
     fn desktop_update_reads_shared_manifest() {
         let update: UpdateInfo = serde_json::from_str(
             r#"{
-                "versionCode": 104,
-                "versionName": "1.0.58",
-                "desktopUrl": "https://example.com/QY-MUSIC-Desktop-1.0.58.zip",
+                "versionCode": 105,
+                "versionName": "1.0.59",
+                "desktopUrl": "https://example.com/QY-MUSIC-Desktop-1.0.59.zip",
                 "desktopSize": 12610048,
                 "desktopMd5": "abc"
             }"#,
         )
         .unwrap();
 
-        assert_eq!(update.version_code, 104);
-        assert_eq!(update.version_name, "1.0.58");
+        assert_eq!(update.version_code, 105);
+        assert_eq!(update.version_name, "1.0.59");
         assert!(update.desktop_url.ends_with(".zip"));
         assert_eq!(update.desktop_size, 12_610_048);
     }
