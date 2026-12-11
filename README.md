@@ -25,6 +25,12 @@
 ### 播放音源
 - 内置「落雪 LX 脚本」解析，默认启用
 - 官方音源与落雪 LX 脚本可分别开关，至少保留一个
+- 播放音源顺序可调整，解析失败时按顺序自动降级
+
+### 云端管理
+- 网易云、QQ 音乐、酷狗、汽水音乐统一管理，可单独启用或停用并拖动排序
+- 使用各平台官方图标和统一滑块开关；云端管理卡片不显示阴影
+- 启用平台后可在「云端」页登录、切换账号并使用对应平台的个人推荐、歌单、收藏等内容
 
 ### 内容
 - 首页推荐、排行榜（官方/特色/场景/语言/全球）、歌手、歌单、搜索（歌曲/专辑/歌手/歌单）
@@ -33,8 +39,9 @@
 
 ### 体验
 - 首次启动「用户协议与隐私政策」，需阅读 5 秒后方可同意，不同意直接退出
-- 设置页分组：当前配置 / 曲库 / 播放 / 播放音源 / 通用 / 关于与联系
-- 主题：跟随系统 / 浅色 / 深色
+- 设置页分组：账号管理 / 界面设置 / 音质 / 播放音源 / 通用设置 / 关于与更新
+- Apple Style 灰底白卡片界面，深色模式为黑底深色卡片；功能图标、分段选择、滑块开关和拖动控件保持一致
+- 可设置主题跟随系统、浅色或深色，并选择是否让首页跟随当前平台账号展示个人推荐
 - 一键清除缓存（音频缓存与图片缓存）
 - **可选更新**：启动自动检查并弹窗，设置页显示红点；服务端 `minVersionCode` 固定为 0，不强制升级
 
@@ -69,7 +76,7 @@ apk/                 Release APK 存放目录（产物不入库）
 
 ```bash
 cd qy-music-android
-./gradlew assembleRelease
+./gradlew testDebugUnitTest lintVitalRelease assembleRelease
 ```
 
 产物：`app/build/outputs/apk/release/app-release.apk`
@@ -87,10 +94,11 @@ keyPassword=******
 
 ## 下载
 
-- **GitHub Releases**：<https://github.com/Justin-QY/QY-MUSIC/releases>
-- **更新信息**：`https://api.qyder.com/app/update.json`
+- **最新 Release**：<https://github.com/Justin-QY/QY-MUSIC/releases/latest>
+- **全部版本**：<https://github.com/Justin-QY/QY-MUSIC/releases>
+- **客户端更新接口**：`https://api.qyder.com/app/update.json`
 
-Android 客户端内置更新时优先请求自有服务器，失败会自动切换到 GitHub Release。
+Android 客户端内置更新时优先请求自有服务器，失败会自动切换到 GitHub Release；Android 与 Windows 使用独立更新清单，互不覆盖。
 桌面端可在设置页在线检查并下载更新。Windows 发行包为 ZIP，请解压后运行，压缩包内需同时保留 `QY-MUSIC-Desktop-*.exe` 与 `WebView2Loader.dll`。
 
 ---
@@ -119,31 +127,36 @@ api:
 app:
   min-version-code: 0             # 0 = 不强制更新，更新为可选
   update:
-    dir: /opt/qy-music/update # update.json 与 apk 所在目录
+    dir: /opt/qy-music/update # 双端更新清单与 APK 所在目录
 ```
 
 更新目录结构：
 
 ```
 /opt/qy-music/update/
-├── update.json
-└── qy-music-1.0.0.apk
+├── update.json             # Windows 桌面端更新清单
+├── android-update.json     # Android 更新清单
+└── qy-music-2.0.1.apk      # Android 最新 APK
 ```
 
-`update.json` 示例：
+`android-update.json` 示例：
 
 ```json
 {
-  "versionCode": 88,
-  "versionName": "1.0.49",
-  "url": "/app/qy-music-1.0.49.apk",
-  "size": 9053406,
+  "versionCode": 201,
+  "versionName": "2.0.1",
+  "url": "/app/qy-music-2.0.1.apk",
+  "backupUrl": "https://github.com/Justin-QY/QY-MUSIC/releases/download/v2.0.1-b201/QY-MUSIC-2.0.1.apk",
+  "size": 9730636,
   "md5": "…",
   "minVersionCode": 0,
   "force": false,
-  "changelog": "更新说明"
+  "updateTime": "2026-12-11",
+  "changelog": "1. 优化稳定性"
 }
 ```
+
+客户端会通过 `X-Client-Platform` 请求头选择更新清单；旧版 Android 客户端通过 `okhttp/` User-Agent 识别，Windows 桌面端继续读取 `update.json`。Windows 更新包通过清单中的 `desktopUrl` 指向 GitHub Release 内的 ZIP 文件。
 
 ---
 
@@ -159,7 +172,7 @@ app:
 | `GET /play/info` | 解析播放地址（支持 `bridge`、`source`） |
 | `GET /lyric/{id}?translate=` | 歌词，`translate=true` 合并翻译 |
 | `GET /lx/scripts` | 服务端已加载的洛雪脚本 |
-| `GET /app/update.json` | 客户端更新信息（无需签名） |
+| `GET /app/update.json` | 按客户端平台返回 Android 或 Windows 更新信息（无需签名） |
 
 接口默认需要 `Sign / Timestamp / Version` 请求头，算法为 `md5(salt + timestamp + versionCode)`。
 
@@ -169,10 +182,10 @@ app:
 
 完整版本记录见 [GitHub Releases](https://github.com/Justin-QY/QY-MUSIC/releases)。
 
-| 平台 | 当前版本 |
-|---|---|
-| Android | 2.0.1（201） |
-| Windows 桌面 | 2.0.0（200） |
+| 平台 | 当前版本 | 更新通道 |
+|---|---|---|
+| Android | 2.0.1（201） | `android-update.json` |
+| Windows 桌面 | 2.0.0（200） | `update.json` |
 
 ---
 
